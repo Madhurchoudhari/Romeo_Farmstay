@@ -2,7 +2,7 @@ import {
   BookingState,
   NotificationChannel,
   PaymentState,
-  type Prisma,
+  Prisma,
 } from '@prisma/client';
 import { ErrorCode, NotificationTemplate } from '@romeo/shared';
 import { formatUtcDateIso } from '../lib/date.js';
@@ -76,15 +76,26 @@ export class WebhookService {
       return { eventId: existing.id, deduplicated: true };
     }
 
-    const eventRecord = await prisma.paymentWebhookEvent.create({
-      data: {
-        gateway: 'RAZORPAY',
-        gatewayEventId,
-        eventType: parsedPayload.event,
-        payload: JSON.parse(JSON.stringify(parsedPayload)) as Prisma.InputJsonValue,
-        signatureValid: true,
-      },
-    });
+    let eventRecord;
+    try {
+      eventRecord = await prisma.paymentWebhookEvent.create({
+        data: {
+          gateway: 'RAZORPAY',
+          gatewayEventId,
+          eventType: parsedPayload.event,
+          payload: JSON.parse(JSON.stringify(parsedPayload)) as Prisma.InputJsonValue,
+          signatureValid: true,
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const dup = await prisma.paymentWebhookEvent.findUniqueOrThrow({
+          where: { gatewayEventId },
+        });
+        return { eventId: dup.id, deduplicated: true };
+      }
+      throw err;
+    }
 
     try {
       await webhookProcessQueue.add(

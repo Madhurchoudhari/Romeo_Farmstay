@@ -7,7 +7,8 @@ Multi-farmhouse booking SaaS foundation built with TypeScript, Node.js/Express, 
 - `apps/api`: REST API (`/api/v1`) with auth, RBAC, tenant isolation, audit logging, availability/pricing engines, smart search, checkout, Razorpay webhooks, refunds, reconciliation, and notification outbox.
 - `apps/web`: Customer website (Next.js App Router + TypeScript + Tailwind + TanStack Query + Zod).
 - `apps/admin`: Unified Super Admin & Farmhouse Admin web panel (React + TypeScript + Vite + Tailwind + TanStack Query + React Hook Form + Zod).
-- `packages/shared`: Shared Zod schemas, enums, constants, and TypeScript types (reusable by React Native mobile app later).
+- `apps/mobile`: Farmhouse Admin mobile app (Expo React Native + TypeScript + React Navigation + TanStack Query).
+- `packages/shared`: Shared Zod schemas, enums, constants, and TypeScript types (reusable by React Native mobile app).
 
 ## Prerequisites
 
@@ -110,6 +111,48 @@ pnpm --filter @romeo/web test:e2e
 ### Missing Public / Customer Endpoints
 - `GET /api/v1/public/farmhouses/:slug`, `GET /api/v1/public/locations`, `GET /api/v1/public/offers`, `GET /api/v1/public/faqs`, `GET /api/v1/public/farmhouses/:id/reviews`
 - `GET /api/v1/customer/bookings`, `GET/PATCH /api/v1/customer/profile`, `POST /api/v1/customer/bookings/:id/reviews`, `GET/POST /api/v1/customer/support-tickets`
+
+## Farmhouse Admin Mobile App (`apps/mobile`)
+
+### Monorepo & Metro Setup
+`apps/mobile/metro.config.js` sets `watchFolders = [monorepoRoot]`, `resolver.nodeModulesPaths` to both `apps/mobile/node_modules` and root `node_modules`, and `unstable_enablePackageExports = true` so Metro resolves `@romeo/shared` cleanly in the pnpm workspace.
+
+### Env Vars (`apps/mobile/.env`)
+- `EXPO_PUBLIC_API_URL`:
+  - Android Emulator: `http://10.0.2.2:4000/api/v1`
+  - iOS Simulator: `http://localhost:4000/api/v1`
+  - Real Phone (same Wi-Fi): `http://<YOUR_LAPTOP_LAN_IP>:4000/api/v1` (or `https://<ngrok-host>/api/v1`)
+- `EXPO_PUBLIC_ADMIN_WEB_URL`: Web admin panel URL (for reports/bulk pricing link)
+- `EXPO_PUBLIC_SENTRY_DSN`: Optional Sentry DSN (PII redacted before reporting)
+
+### Running `apps/mobile` (Development Builds)
+1. **Android Emulator:**
+   ```bash
+   pnpm --filter @romeo/mobile android
+   ```
+2. **Real Android Phone (USB or Same-WiFi LAN IP):**
+   - **USB:** Connect phone with USB debugging enabled, run `adb reverse tcp:4000 tcp:4000`, set `EXPO_PUBLIC_API_URL=http://localhost:4000/api/v1`, then `pnpm --filter @romeo/mobile android`.
+   - **Wi-Fi LAN:** Set `EXPO_PUBLIC_API_URL=http://<YOUR_LAN_IP>:4000/api/v1`, start API (`pnpm dev`), and run `pnpm --filter @romeo/mobile start`.
+3. **iOS Simulator (macOS):**
+   ```bash
+   pnpm --filter @romeo/mobile ios
+   ```
+
+### Firebase Push Setup (`FCM` / `APNs`)
+1. Create a project in [Firebase Console](https://console.firebase.google.com/).
+2. Add an **Android app** with package name `com.romeofarmstay.admin`, download `google-services.json`, and place it at `apps/mobile/google-services.json`.
+3. Add an **iOS app** with bundle ID `com.romeofarmstay.admin`, download `GoogleService-Info.plist`, and place it at `apps/mobile/GoogleService-Info.plist` (upload APNs key in Firebase Project Settings -> Cloud Messaging).
+4. `apps/mobile/app.config.ts` automatically picks up both files when present.
+
+### Building a Preview APK
+- **Using EAS:** `npx eas build -p android --profile preview`
+- **Local Gradle APK:** `cd apps/mobile && npx expo prebuild --platform android && cd android && ./gradlew assembleRelease`
+
+### Mobile Tests & Maestro Smoke Flow
+```bash
+pnpm --filter @romeo/mobile test
+maestro test apps/mobile/e2e/smoke.yaml
+```
 
 ## Booking State Machine (SRS Section 7)
 

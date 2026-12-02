@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { strongPasswordSchema } from './auth.js';
 import { paginationQuerySchema, uuidSchema } from './common.js';
 
 export const createAdminUserSchema = z.object({
   email: z.string().trim().email().max(255).toLowerCase(),
-  password: z.string().min(8).max(128),
+  password: strongPasswordSchema,
   fullName: z.string().trim().min(2).max(120),
   phone: z.string().trim().max(20).optional(),
   farmhouseIds: z.array(uuidSchema).min(0).optional(),

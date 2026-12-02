@@ -3,20 +3,21 @@ import {
   ErrorCode,
   RoleName,
   type AdminLoginInput,
+  type ChangePasswordInput,
   type LogoutInput,
   type OtpRequestInput,
   type OtpVerifyInput,
   type RefreshTokenInput,
 } from '@romeo/shared';
 import { env } from '../config/env.js';
-import { badRequest, conflict, unauthorized } from '../lib/errors.js';
+import { badRequest, conflict, notFound, tooManyRequests, unauthorized } from '../lib/errors.js';
 import {
   hashToken,
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
 } from '../lib/jwt.js';
-import { verifyPassword } from '../lib/password.js';
+import { hashPassword, verifyPassword } from '../lib/password.js';
 import { prisma } from '../lib/prisma.js';
 import { redis } from '../lib/redis.js';
 import { smsProvider } from '../providers/sms.js';
@@ -184,6 +185,19 @@ export class AuthService {
     input: AdminLoginInput,
     meta: { ipAddress: string; userAgent?: string; correlationId?: string }
   ): Promise<AuthTokens> {
+    const emailLockKey = `login_fail:email:${input.email}`;
+    const emailWithinLimit = await checkRateLimit(emailLockKey, 10, 900);
+    if (!emailWithinLimit) {
+      await recordAuditLog({
+        action: 'AUTH_LOGIN_LOCKED',
+        entityType: 'user',
+        afterState: { email: input.email },
+        ipAddress: meta.ipAddress,
+        correlationId: meta.correlationId,
+      });
+      throw tooManyRequests('Too many login attempts. Please try again in 15 minutes.');
+    }
+
     const user = await prisma.user.findUnique({
       where: { email: input.email },
       include: {
@@ -217,6 +231,16 @@ export class AuthService {
         correlationId: meta.correlationId,
       });
       throw unauthorized('Invalid email or password');
+    }
+
+    // Clear failed attempt bucket on successful authentication
+    memoryRateWindow.delete(emailLockKey);
+    try {
+      if (redis.status === 'ready') {
+        await redis.del(emailLockKey);
+      }
+    } catch {
+      // ignore redis cleanup error
     }
 
     return this.issueSessionTokens(
@@ -254,6 +278,28 @@ export class AuthService {
         },
       },
     });
+
+    if (
+      session &&
+      session.userId === payload.sub &&
+      session.revokedAt === null &&
+      session.refreshTokenHash !== tokenHash
+    ) {
+      // Refresh token reuse detected: revoke the session immediately
+      await prisma.session.update({
+        where: { id: session.id },
+        data: { revokedAt: new Date() },
+      });
+      await recordAuditLog({
+        actorId: session.userId,
+        action: 'AUTH_REFRESH_REUSE_DETECTED',
+        entityType: 'session',
+        entityId: session.id,
+        ipAddress: meta.ipAddress,
+        correlationId: meta.correlationId,
+      });
+      throw unauthorized('Session has been revoked due to token reuse', ErrorCode.SESSION_REVOKED);
+    }
 
     if (
       !session ||
@@ -329,6 +375,73 @@ export class AuthService {
       action: input.allSessions ? 'AUTH_REVOKE_ALL_SESSIONS' : 'AUTH_LOGOUT',
       entityType: 'session',
       entityId: sessionId,
+      ipAddress: meta.ipAddress,
+      correlationId: meta.correlationId,
+    });
+  }
+
+  static async changePassword(
+    userId: string,
+    currentSessionId: string,
+    input: ChangePasswordInput,
+    meta: { ipAddress: string; correlationId?: string }
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.passwordHash) {
+      throw notFound('User not found');
+    }
+
+    const ok = await verifyPassword(user.passwordHash, input.currentPassword);
+    if (!ok) {
+      throw unauthorized('Current password is incorrect');
+    }
+
+    const newHash = await hashPassword(input.newPassword);
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: newHash },
+      });
+      await tx.session.updateMany({
+        where: { userId, id: { not: currentSessionId }, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await recordAuditLog(
+        {
+          actorId: userId,
+          action: 'AUTH_PASSWORD_CHANGED',
+          entityType: 'user',
+          entityId: userId,
+          ipAddress: meta.ipAddress,
+          correlationId: meta.correlationId,
+        },
+        tx
+      );
+    });
+  }
+
+  static async listSessions(userId: string) {
+    return prisma.session.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true, userAgent: true, ipAddress: true, createdAt: true, expiresAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  static async revokeSessionById(
+    userId: string,
+    targetSessionId: string,
+    meta: { ipAddress: string; correlationId?: string }
+  ): Promise<void> {
+    await prisma.session.updateMany({
+      where: { id: targetSessionId, userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await recordAuditLog({
+      actorId: userId,
+      action: 'AUTH_SESSION_REVOKED',
+      entityType: 'session',
+      entityId: targetSessionId,
       ipAddress: meta.ipAddress,
       correlationId: meta.correlationId,
     });

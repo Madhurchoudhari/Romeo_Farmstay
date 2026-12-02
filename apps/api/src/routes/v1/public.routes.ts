@@ -7,6 +7,7 @@ import {
   type PublicQuoteQuery,
   type PublicSearchQuery,
 } from '@romeo/shared';
+import { createRateLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import { AvailabilityService } from '../../services/availability.service.js';
 import { PricingService } from '../../services/pricing.service.js';
@@ -14,10 +15,18 @@ import { SearchService } from '../../services/search.service.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
 
+const publicSearchRateLimit = createRateLimiter({
+  keyPrefix: 'public_search_ip',
+  windowSeconds: 60,
+  maxRequests: Number(process.env.PUBLIC_SEARCH_RATE_LIMIT_PER_MIN ?? 120),
+  message: 'Too many search requests. Please slow down.',
+});
+
 export const publicRouter = Router();
 
 publicRouter.get(
   '/search',
+  publicSearchRateLimit,
   validate(publicSearchQuerySchema, 'query'),
   async (req, res, next) => {
     try {

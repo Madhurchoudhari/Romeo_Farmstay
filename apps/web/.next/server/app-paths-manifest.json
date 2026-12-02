@@ -1,7 +1,4 @@
 {
-  "/page": "app/page.js",
   "/farmhouses/[slug]/page": "app/farmhouses/[slug]/page.js",
-  "/checkout/page": "app/checkout/page.js",
-  "/search/page": "app/search/page.js",
-  "/faq/page": "app/faq/page.js"
+  "/search/page": "app/search/page.js"
 }

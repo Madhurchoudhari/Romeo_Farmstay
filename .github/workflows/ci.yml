@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: romeo
+          POSTGRES_PASSWORD: romeo_ci_password
+          POSTGRES_DB: romeo_farmstay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://romeo:romeo_ci_password@localhost:5432/romeo_farmstay?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci_access_secret_at_least_32_characters_long
+      JWT_REFRESH_SECRET: ci_refresh_secret_at_least_32_characters_long
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client & migrate
+        run: |
+          pnpm --filter @romeo/api db:generate
+          pnpm --filter @romeo/api db:migrate
+          pnpm --filter @romeo/api db:seed
+
+      - name: Build shared package
+        run: pnpm --filter @romeo/shared build
+
+      - name: Lint & typecheck
+        run: |
+          pnpm lint
+          pnpm --filter @romeo/api typecheck
+          pnpm --filter @romeo/admin typecheck
+          pnpm --filter @romeo/mobile typecheck
+
+      - name: Run API, Admin, Web, Mobile tests
+        run: |
+          pnpm --filter @romeo/api test
+          pnpm --filter @romeo/admin test
+          pnpm --filter @romeo/web test
+          pnpm --filter @romeo/mobile test
+
+      - name: Build production bundles
+        run: |
+          pnpm --filter @romeo/api build
+          pnpm --filter @romeo/admin build
+          pnpm --filter @romeo/web build

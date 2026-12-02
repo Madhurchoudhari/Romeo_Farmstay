@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import { ErrorCode } from '@romeo/shared';
 import { AppError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
+import { reportException } from '../lib/sentry.js';
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   const correlationId = req.correlationId ?? 'unknown';
@@ -73,6 +74,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     },
     'Unhandled request error'
   );
+  void reportException(err, { correlationId, route: req.originalUrl });
 
   res.status(500).json({
     error: {

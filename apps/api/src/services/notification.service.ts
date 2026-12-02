@@ -1,7 +1,9 @@
-import { NotificationStatus, type NotificationChannel, type Prisma } from '@prisma/client';
+import { NotificationChannel, NotificationStatus, type Prisma } from '@prisma/client';
 import type { NotificationTemplate } from '@romeo/shared';
 import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
+import { getPushProvider } from '../providers/push.js';
+import { DeviceTokenService } from './deviceToken.service.js';
 
 export interface NotificationChannelAdapter {
   send(recipientAddress: string, template: string, payload: Record<string, unknown>): Promise<void>;
@@ -85,11 +87,30 @@ export class NotificationService {
       }
 
       try {
-        await activeAdapter.send(
-          item.recipientAddress,
-          item.template,
-          item.payload as Record<string, unknown>
-        );
+        if (item.channel === NotificationChannel.PUSH && item.recipientUserId) {
+          const tokens = await prisma.deviceToken.findMany({
+            where: { userId: item.recipientUserId, isActive: true },
+            select: { token: true },
+          });
+          const pushProvider = getPushProvider();
+          for (const t of tokens) {
+            const res = await pushProvider.send({
+              token: t.token,
+              title: item.template.replace(/_/g, ' '),
+              body: `Update for booking`,
+              data: item.payload as Record<string, unknown>,
+            });
+            if (!res.success && res.invalidToken) {
+              await DeviceTokenService.deactivateTokenByValue(t.token);
+            }
+          }
+        } else {
+          await activeAdapter.send(
+            item.recipientAddress,
+            item.template,
+            item.payload as Record<string, unknown>
+          );
+        }
         await prisma.notificationOutbox.update({
           where: { id: item.id },
           data: {

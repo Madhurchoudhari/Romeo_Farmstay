@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { correlationIdMiddleware } from './middleware/correlationId.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { observabilityMiddleware } from './middleware/timeout.js';
 import { adminRouter } from './routes/v1/admin.routes.js';
 import { authRouter } from './routes/v1/auth.routes.js';
 import { customerRouter } from './routes/v1/customer.routes.js';
@@ -18,7 +19,21 @@ import { webhooksRouter } from './routes/v1/webhooks.routes.js';
 export function createApp() {
   const app = express();
 
-  app.use(helmet());
+  app.set('trust proxy', 1);
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'none'"],
+          formAction: ["'none'"],
+        },
+      },
+      referrerPolicy: { policy: 'no-referrer' },
+      hsts: env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
+    })
+  );
   app.use(
     cors({
       origin: env.CORS_ORIGINS.split(',').map((s) => s.trim()),
@@ -26,6 +41,7 @@ export function createApp() {
     })
   );
   app.use(correlationIdMiddleware);
+  app.use(observabilityMiddleware);
   // Mount webhook router before express.json() so raw request body is preserved for HMAC signature verification
   app.use('/api/v1/webhooks', webhooksRouter);
   app.use(express.json({ limit: '1mb' }));

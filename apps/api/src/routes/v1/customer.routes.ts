@@ -11,6 +11,7 @@ import {
   type CreateHoldV2Input,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
+import { createRateLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import { BookingService } from '../../services/booking.service.js';
 import { BookingLifecycleService } from '../../services/bookingLifecycle.service.js';
@@ -18,6 +19,22 @@ import { CheckoutService } from '../../services/checkout.service.js';
 import { HoldService } from '../../services/hold.service.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
+
+const customerHoldRateLimit = createRateLimiter({
+  keyPrefix: 'customer_holds',
+  windowSeconds: 60,
+  maxRequests: Number(process.env.CUSTOMER_CHECKOUT_RATE_LIMIT_PER_MIN ?? 60),
+  keyFn: (req) => req.auth?.userId ?? req.ip ?? 'unknown',
+  message: 'Too many hold requests. Please wait a moment.',
+});
+
+const customerCheckoutRateLimit = createRateLimiter({
+  keyPrefix: 'customer_checkout',
+  windowSeconds: 60,
+  maxRequests: Number(process.env.CUSTOMER_CHECKOUT_RATE_LIMIT_PER_MIN ?? 60),
+  keyFn: (req) => req.auth?.userId ?? req.ip ?? 'unknown',
+  message: 'Too many checkout attempts. Please wait a moment.',
+});
 
 export const customerRouter = Router();
 
@@ -41,6 +58,7 @@ customerRouter.get(
 customerRouter.post(
   '/holds',
   requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  customerHoldRateLimit,
   validate(createHoldV2Schema),
   async (req, res, next) => {
     try {
@@ -68,6 +86,7 @@ customerRouter.post(
 customerRouter.post(
   '/checkout',
   requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  customerCheckoutRateLimit,
   validate(checkoutSchema),
   async (req, res, next) => {
     try {

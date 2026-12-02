@@ -11,6 +11,8 @@ import {
   initiateRefundSchema,
   listBookingsQuerySchema,
   offlinePaymentSchema,
+  registerDeviceTokenSchema,
+  unregisterDeviceTokenSchema,
   updateFarmhouseBookingSettingsSchema,
   updateOwnFarmhouseSchema,
   updatePriceRuleSchema,
@@ -24,15 +26,19 @@ import {
   type InitiateRefundInput,
   type ListBookingsQuery,
   type OfflinePaymentInput,
+  type RegisterDeviceTokenInput,
+  type UnregisterDeviceTokenInput,
   type UpdateFarmhouseBookingSettingsInput,
   type UpdateOwnFarmhouseInput,
   type UpdatePriceRuleInput,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
+import { AdminDashboardService } from '../../services/adminDashboard.service.js';
 import { BookingService } from '../../services/booking.service.js';
 import { BookingLifecycleService } from '../../services/bookingLifecycle.service.js';
 import { CalendarAdminService } from '../../services/calendarAdmin.service.js';
+import { DeviceTokenService } from '../../services/deviceToken.service.js';
 import { FarmhouseService } from '../../services/farmhouse.service.js';
 import { RefundService } from '../../services/refund.service.js';
 
@@ -457,6 +463,72 @@ adminRouter.post(
         req.correlationId
       );
       res.status(201).json({ data: refund });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/dashboard',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  validate(z.object({ farmhouseId: uuidSchema }), 'query'),
+  async (req, res, next) => {
+    try {
+      const { farmhouseId } = req.validatedQuery as { farmhouseId: string };
+      const summary = await AdminDashboardService.getDashboard(farmhouseId, getAuth(req));
+      res.status(200).json({ data: summary });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/notifications',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  async (req, res, next) => {
+    try {
+      const items = await AdminDashboardService.listAdminNotifications(getAuth(req));
+      res.status(200).json({ data: items });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/device-tokens',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  validate(registerDeviceTokenSchema),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const saved = await DeviceTokenService.registerToken(
+        auth.userId,
+        req.validatedBody as RegisterDeviceTokenInput,
+        { ipAddress: auth.ipAddress, correlationId: req.correlationId }
+      );
+      res.status(201).json({ data: saved });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.delete(
+  '/device-tokens',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  validate(unregisterDeviceTokenSchema),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const body = req.validatedBody as UnregisterDeviceTokenInput;
+      await DeviceTokenService.unregisterToken(auth.userId, body.token, {
+        ipAddress: auth.ipAddress,
+        correlationId: req.correlationId,
+      });
+      res.status(200).json({ data: { unregistered: true } });
     } catch (err) {
       next(err);
     }

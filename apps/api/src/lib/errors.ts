@@ -33,3 +33,7 @@ export function notFound(message = 'Resource not found'): AppError {
 export function conflict(message: string, code = ErrorCode.CONFLICT): AppError {
   return new AppError(409, code, message);
 }
+
+export function tooManyRequests(message = 'Too many requests. Please try again later.'): AppError {
+  return new AppError(429, ErrorCode.RATE_LIMITED, message);
+}
