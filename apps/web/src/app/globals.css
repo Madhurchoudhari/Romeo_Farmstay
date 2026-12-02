@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Brand Palette (change in this single file) */
+  --color-primary: #1F4D3A;
+  --color-primary-hover: #173B2C;
+  --color-primary-foreground: #FFFFFF;
+
+  --color-bg: #F6EFE2;
+  --color-surface: #FFFFFF;
+  --color-accent: #D9774A;
+  --color-accent-hover: #C06237;
+  --color-gold: #E8B04A;
+
+  --color-ink: #1B2420;
+  --color-ink-muted: #526059;
+  --color-border: #DFD6C5;
+
+  --font-serif: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.25rem;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, .font-heading {
+    font-family: var(--font-serif);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}

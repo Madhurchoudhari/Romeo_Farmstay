@@ -1,0 +1,685 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS (aligned with docs/SRS.md)
+// ============================================================================
+
+enum RoleName {
+  SUPER_ADMIN
+  FARMHOUSE_ADMIN
+  CUSTOMER
+}
+
+enum BookingMode {
+  INSTANT
+  REQUEST_TO_BOOK
+}
+
+enum BookingState {
+  DRAFT
+  CHECKOUT
+  HOLD
+  PENDING_PAYMENT
+  REQUESTED
+  APPROVED
+  REJECTED
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  REVIEW_ELIGIBLE
+  CANCELLED
+  EXPIRED
+  FAILED
+  ABANDONED
+  DISPUTED
+  REFUND_PENDING
+  REFUNDED
+  REFUND_REVIEW
+  PAYMENT_FAILED
+  CLOSED
+}
+
+enum PaymentState {
+  NOT_STARTED
+  INITIATED
+  AUTHORIZED
+  CAPTURED
+  PAID
+  FAILED
+  PARTIALLY_PAID
+  REFUND_PENDING
+  PARTIALLY_REFUNDED
+  REFUNDED
+  UNKNOWN
+  RECONCILIATION_REQUIRED
+}
+
+enum HoldStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  CONVERTED
+}
+
+enum PriceRuleType {
+  BASE
+  WEEKEND
+  SEASONAL
+  HOLIDAY
+  EXTRA_GUEST
+}
+
+enum SettingScope {
+  GLOBAL
+  FARMHOUSE
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+  PUSH
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  DEAD
+}
+
+// ============================================================================
+// 1. IDENTITY & ACCESS
+// ============================================================================
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String?   @unique @db.VarChar(255)
+  phone        String?   @unique @db.VarChar(20)
+  passwordHash String?   @map("password_hash") @db.VarChar(255)
+  fullName     String    @map("full_name") @db.VarChar(120)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles           UserRole[]
+  farmhouseAssignments AdminFarmhouseAssignment[]
+  customerProfile     CustomerProfile?
+  sessions            Session[]
+  bookings            Booking[]                  @relation("CustomerBookings")
+  inventoryHolds      InventoryHold[]
+  bookingStatusChanges BookingStatusHistory[]
+  auditLogs           AuditLog[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        RoleName @unique
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique @db.VarChar(100)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model AdminFarmhouseAssignment {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  farmhouseId String   @map("farmhouse_id") @db.Uuid
+  assignedBy  String?  @map("assigned_by") @db.Uuid
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, farmhouseId])
+  @@index([userId, isActive])
+  @@index([farmhouseId, isActive])
+  @@map("admin_farmhouse_assignments")
+}
+
+model CustomerProfile {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @unique @map("user_id") @db.Uuid
+  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(6)
+  city            String?   @db.VarChar(100)
+  notes           String?   @db.Text
+  isBlocked       Boolean   @default(false) @map("is_blocked")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_profiles")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash") @db.VarChar(255)
+  userAgent        String?   @map("user_agent") @db.VarChar(512)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+// ============================================================================
+// 2. FARMHOUSE & CATALOG
+// ============================================================================
+
+model Location {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(120)
+  slug      String   @unique @db.VarChar(120)
+  state     String   @db.VarChar(100)
+  country   String   @default("India") @db.VarChar(80)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouses Farmhouse[]
+
+  @@map("locations")
+}
+
+model Farmhouse {
+  id           String      @id @default(uuid()) @db.Uuid
+  name         String      @db.VarChar(160)
+  slug         String      @unique @db.VarChar(160)
+  description  String?     @db.Text
+  locationId   String?     @map("location_id") @db.Uuid
+  addressLine1 String?     @map("address_line1") @db.VarChar(255)
+  city         String?     @db.VarChar(100)
+  state        String?     @db.VarChar(100)
+  pincode      String?     @db.VarChar(20)
+  latitude     Decimal?    @db.Decimal(9, 6)
+  longitude    Decimal?    @db.Decimal(9, 6)
+  contactPhone String?     @map("contact_phone") @db.VarChar(20)
+  contactEmail String?     @map("contact_email") @db.VarChar(255)
+  timezone     String      @default("Asia/Kolkata") @db.VarChar(64)
+  bookingMode  BookingMode @default(INSTANT) @map("booking_mode")
+  maxGuests    Int         @map("max_guests")
+  baseGuests   Int?        @map("base_guests")
+  bedrooms     Int         @default(1)
+  bathrooms    Int         @default(1)
+  checkInTime           String      @default("14:00") @map("check_in_time") @db.VarChar(5)
+  checkOutTime          String      @default("11:00") @map("check_out_time") @db.VarChar(5)
+  minNights             Int         @default(1) @map("min_nights")
+  maxNights             Int         @default(30) @map("max_nights")
+  bookingHorizonDays    Int         @default(365) @map("booking_horizon_days")
+  allowExtraGuests      Boolean     @default(false) @map("allow_extra_guests")
+  extraGuestLimit       Int         @default(0) @map("extra_guest_limit")
+  extraGuestChargePaise Int         @default(0) @map("extra_guest_charge_paise")
+  isActive              Boolean     @default(true) @map("is_active")
+  isPublished           Boolean     @default(false) @map("is_published")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  location         Location?                  @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  adminAssignments AdminFarmhouseAssignment[]
+  media            FarmhouseMedia[]
+  amenities        FarmhouseAmenity[]
+  policies         FarmhousePolicy[]
+  priceRules       PriceRule[]
+  dateBlocks       DateBlock[]
+  inventoryHolds   InventoryHold[]
+  bookings         Booking[]
+  settings         Setting[]
+  addOns           AddOn[]
+  coupons          Coupon[]
+
+  @@index([isActive, isPublished])
+  @@index([isActive, isPublished, locationId, maxGuests])
+  @@index([locationId])
+  @@map("farmhouses")
+}
+
+model FarmhouseMedia {
+  id          String    @id @default(uuid()) @db.Uuid
+  farmhouseId String    @map("farmhouse_id") @db.Uuid
+  url         String    @db.VarChar(1024)
+  mediaType   MediaType @default(IMAGE) @map("media_type")
+  caption     String?   @db.VarChar(255)
+  sortOrder   Int       @default(0) @map("sort_order")
+  isPrivate   Boolean   @default(false) @map("is_private")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@index([farmhouseId, sortOrder])
+  @@map("farmhouse_media")
+}
+
+model Amenity {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique @db.VarChar(100)
+  slug      String   @unique @db.VarChar(100)
+  category  String?  @db.VarChar(80)
+  icon      String?  @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  farmhouses FarmhouseAmenity[]
+
+  @@map("amenities")
+}
+
+model FarmhouseAmenity {
+  farmhouseId String @map("farmhouse_id") @db.Uuid
+  amenityId   String @map("amenity_id") @db.Uuid
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+  amenity   Amenity   @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([farmhouseId, amenityId])
+  @@map("farmhouse_amenities")
+}
+
+model FarmhousePolicy {
+  id                 String   @id @default(uuid()) @db.Uuid
+  farmhouseId        String   @map("farmhouse_id") @db.Uuid
+  version            Int      @default(1)
+  cancellationRules  Json     @map("cancellation_rules")
+  houseRules         Json     @map("house_rules")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@index([farmhouseId, isActive])
+  @@map("farmhouse_policies")
+}
+
+// ============================================================================
+// 3. PRICING, AVAILABILITY & BOOKING INTEGRITY
+// ============================================================================
+
+model PriceRule {
+  id          String        @id @default(uuid()) @db.Uuid
+  farmhouseId String        @map("farmhouse_id") @db.Uuid
+  name        String        @db.VarChar(120)
+  ruleType    PriceRuleType @map("rule_type")
+  amountPaise Int           @map("amount_paise")
+  currency    String        @default("INR") @db.VarChar(3)
+  daysOfWeek  Int[]         @default([]) @map("days_of_week")
+  startDate   DateTime?     @map("start_date") @db.Date
+  endDate     DateTime?     @map("end_date") @db.Date
+  minNights   Int?          @map("min_nights")
+  priority    Int           @default(0)
+  isActive    Boolean       @default(true) @map("is_active")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@index([farmhouseId, isActive, priority])
+  @@map("price_rules")
+}
+
+model AddOn {
+  id          String   @id @default(uuid()) @db.Uuid
+  farmhouseId String?  @map("farmhouse_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  amountPaise Int      @map("amount_paise")
+  currency    String   @default("INR") @db.VarChar(3)
+  perNight    Boolean  @default(false) @map("per_night")
+  perGuest    Boolean  @default(false) @map("per_guest")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse? @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@index([farmhouseId, isActive])
+  @@map("add_ons")
+}
+
+model Coupon {
+  id               String       @id @default(uuid()) @db.Uuid
+  code             String       @unique @db.VarChar(64)
+  farmhouseId      String?      @map("farmhouse_id") @db.Uuid
+  discountType     DiscountType @map("discount_type")
+  discountValue    Int          @map("discount_value")
+  maxDiscountPaise Int?         @map("max_discount_paise")
+  minBookingPaise  Int?         @map("min_booking_paise")
+  usageLimit       Int?         @map("usage_limit")
+  usedCount        Int          @default(0) @map("used_count")
+  validFrom        DateTime?    @map("valid_from") @db.Timestamptz(6)
+  validUntil       DateTime?    @map("valid_until") @db.Timestamptz(6)
+  isActive         Boolean      @default(true) @map("is_active")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse? @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@index([code, isActive])
+  @@index([farmhouseId, isActive])
+  @@map("coupons")
+}
+
+model DateBlock {
+  id          String                   @id @default(uuid()) @db.Uuid
+  farmhouseId String                   @map("farmhouse_id") @db.Uuid
+  checkIn     DateTime                 @map("check_in") @db.Date
+  checkOut    DateTime                 @map("check_out") @db.Date
+  stayRange   Unsupported("daterange")? @map("stay_range")
+  reason      String?                  @db.VarChar(255)
+  createdBy   String?                  @map("created_by") @db.Uuid
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@index([farmhouseId])
+  @@map("date_blocks")
+}
+
+model InventoryHold {
+  id             String                    @id @default(uuid()) @db.Uuid
+  farmhouseId    String                    @map("farmhouse_id") @db.Uuid
+  userId         String?                   @map("user_id") @db.Uuid
+  checkIn        DateTime                  @map("check_in") @db.Date
+  checkOut       DateTime                  @map("check_out") @db.Date
+  stayRange      Unsupported("daterange")? @map("stay_range")
+  guestCount     Int                       @map("guest_count")
+  status         HoldStatus                @default(ACTIVE)
+  expiresAt      DateTime                  @map("expires_at") @db.Timestamptz(6)
+  idempotencyKey String?                   @unique @map("idempotency_key") @db.VarChar(128)
+  quoteSnapshot  Json?                     @map("quote_snapshot")
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  booking   Booking?
+
+  @@index([status, expiresAt])
+  @@index([farmhouseId, status])
+  @@map("inventory_holds")
+}
+
+model Booking {
+  id             String                   @id @default(uuid()) @db.Uuid
+  referenceCode  String                   @unique @map("reference_code") @db.VarChar(32)
+  farmhouseId    String                   @map("farmhouse_id") @db.Uuid
+  customerId     String                   @map("customer_id") @db.Uuid
+  holdId         String?                  @unique @map("hold_id") @db.Uuid
+  checkIn        DateTime                 @map("check_in") @db.Date
+  checkOut       DateTime                 @map("check_out") @db.Date
+  stayRange      Unsupported("daterange")? @map("stay_range")
+  guestCount     Int                      @map("guest_count")
+  bookingState       BookingState             @map("booking_state")
+  paymentState       PaymentState             @default(NOT_STARTED) @map("payment_state")
+  bookingMode        BookingMode              @default(INSTANT) @map("booking_mode")
+  currency           String                   @default("INR") @db.VarChar(3)
+  totalPaise         Int                      @map("total_paise")
+  amountDueNow       Int                      @map("amount_due_now")
+  amountDueLater     Int                      @default(0) @map("amount_due_later")
+  paidPaise          Int                      @default(0) @map("paid_paise")
+  customerName       String?                  @map("customer_name") @db.VarChar(120)
+  customerPhone      String?                  @map("customer_phone") @db.VarChar(20)
+  customerEmail      String?                  @map("customer_email") @db.VarChar(255)
+  priceSnapshot      Json                     @map("price_snapshot")
+  policySnapshot     Json                     @map("policy_snapshot")
+  expiresAt          DateTime?                @map("expires_at") @db.Timestamptz(6)
+  cancelledAt        DateTime?                @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById      String?                  @map("cancelled_by_id") @db.Uuid
+  cancellationReason String?                  @map("cancellation_reason") @db.VarChar(500)
+  cancellationFeePaise Int?                   @map("cancellation_fee_paise")
+  idempotencyKey     String?                  @unique @map("idempotency_key") @db.VarChar(128)
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse     Farmhouse              @relation(fields: [farmhouseId], references: [id], onDelete: Restrict)
+  customer      User                   @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  hold          InventoryHold?         @relation(fields: [holdId], references: [id], onDelete: SetNull)
+  statusHistory BookingStatusHistory[]
+  paymentOrders PaymentOrder[]
+  transactions  PaymentTransaction[]
+  refunds       Refund[]
+  notifications NotificationOutbox[]
+
+  @@index([farmhouseId, bookingState])
+  @@index([customerId, createdAt])
+  @@index([bookingState, expiresAt])
+  @@map("bookings")
+}
+
+model BookingStatusHistory {
+  id          String        @id @default(uuid()) @db.Uuid
+  bookingId   String        @map("booking_id") @db.Uuid
+  fromState   BookingState? @map("from_state")
+  toState     BookingState  @map("to_state")
+  changedById String?       @map("changed_by_id") @db.Uuid
+  reason      String?       @db.VarChar(500)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  changedBy User?   @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+// ============================================================================
+// 4. PAYMENTS
+// ============================================================================
+
+model PaymentOrder {
+  id             String       @id @default(uuid()) @db.Uuid
+  bookingId      String       @map("booking_id") @db.Uuid
+  gateway        String       @default("RAZORPAY") @db.VarChar(40)
+  gatewayOrderId String       @unique @map("gateway_order_id") @db.VarChar(128)
+  amountPaise    Int          @map("amount_paise")
+  currency       String       @default("INR") @db.VarChar(3)
+  status         PaymentState @default(INITIATED)
+  receipt        String?      @db.VarChar(80)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking      Booking              @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  transactions PaymentTransaction[]
+
+  @@index([bookingId])
+  @@index([status, createdAt])
+  @@map("payment_orders")
+}
+
+model PaymentTransaction {
+  id               String       @id @default(uuid()) @db.Uuid
+  bookingId        String?      @map("booking_id") @db.Uuid
+  paymentOrderId   String?      @map("payment_order_id") @db.Uuid
+  gatewayPaymentId String       @unique @map("gateway_payment_id") @db.VarChar(128)
+  amountPaise      Int          @map("amount_paise")
+  currency         String       @default("INR") @db.VarChar(3)
+  method           String?      @db.VarChar(40)
+  status           PaymentState
+  isOffline        Boolean      @default(false) @map("is_offline")
+  offlineMode      String?      @map("offline_mode") @db.VarChar(40)
+  offlineReference String?      @map("offline_reference") @db.VarChar(128)
+  recordedById     String?      @map("recorded_by_id") @db.Uuid
+  rawMetadata      Json?        @map("raw_metadata")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking      Booking?      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  paymentOrder PaymentOrder? @relation(fields: [paymentOrderId], references: [id], onDelete: Restrict)
+  refunds      Refund[]
+
+  @@index([paymentOrderId])
+  @@index([bookingId])
+  @@map("payment_transactions")
+}
+
+model PaymentWebhookEvent {
+  id             String    @id @default(uuid()) @db.Uuid
+  gateway        String    @default("RAZORPAY") @db.VarChar(40)
+  gatewayEventId String    @unique @map("gateway_event_id") @db.VarChar(128)
+  eventType      String    @map("event_type") @db.VarChar(100)
+  payload        Json
+  signatureValid Boolean   @map("signature_valid")
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+  errorMessage   String?   @map("error_message") @db.Text
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([processedAt])
+  @@map("payment_webhook_events")
+}
+
+model Refund {
+  id                   String       @id @default(uuid()) @db.Uuid
+  bookingId            String       @map("booking_id") @db.Uuid
+  paymentTransactionId String?      @map("payment_transaction_id") @db.Uuid
+  gatewayRefundId      String?      @unique @map("gateway_refund_id") @db.VarChar(128)
+  amountPaise          Int          @map("amount_paise")
+  currency             String       @default("INR") @db.VarChar(3)
+  status               RefundStatus @default(PENDING)
+  reason               String?      @db.VarChar(500)
+  requestedById        String?      @map("requested_by_id") @db.Uuid
+  attempts             Int          @default(0)
+  lastError            String?      @map("last_error") @db.Text
+  nextRetryAt          DateTime?    @map("next_retry_at") @db.Timestamptz(6)
+  processedAt          DateTime?    @map("processed_at") @db.Timestamptz(6)
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking            Booking             @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  paymentTransaction PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@index([status, nextRetryAt])
+  @@map("refunds")
+}
+
+model NotificationOutbox {
+  id               String             @id @default(uuid()) @db.Uuid
+  bookingId        String?            @map("booking_id") @db.Uuid
+  recipientUserId  String?            @map("recipient_user_id") @db.Uuid
+  channel          NotificationChannel
+  template         String             @db.VarChar(80)
+  recipientAddress String             @map("recipient_address") @db.VarChar(255)
+  payload          Json
+  status           NotificationStatus @default(PENDING)
+  attempts         Int                @default(0)
+  maxAttempts      Int                @default(5) @map("max_attempts")
+  lastError        String?            @map("last_error") @db.Text
+  sentAt           DateTime?          @map("sent_at") @db.Timestamptz(6)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([bookingId])
+  @@map("notification_outbox")
+}
+
+// ============================================================================
+// 5. AUDIT LOGS & CONFIGURABLE SETTINGS
+// ============================================================================
+
+model AuditLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  actorId       String?  @map("actor_id") @db.Uuid
+  action        String   @db.VarChar(100)
+  entityType    String   @map("entity_type") @db.VarChar(80)
+  entityId      String?  @map("entity_id") @db.VarChar(128)
+  beforeState   Json?    @map("before_state")
+  afterState    Json?    @map("after_state")
+  ipAddress     String?  @map("ip_address") @db.VarChar(64)
+  correlationId String?  @map("correlation_id") @db.VarChar(128)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Setting {
+  id          String       @id @default(uuid()) @db.Uuid
+  scope       SettingScope @default(GLOBAL)
+  farmhouseId String?      @map("farmhouse_id") @db.Uuid
+  key         String       @db.VarChar(120)
+  value       Json
+  description String?      @db.VarChar(500)
+  updatedById String?      @map("updated_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse? @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+
+  @@unique([scope, farmhouseId, key])
+  @@index([key])
+  @@map("settings")
+}

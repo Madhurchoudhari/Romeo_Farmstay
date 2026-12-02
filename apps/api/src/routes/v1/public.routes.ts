@@ -1,0 +1,71 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  publicQuoteQuerySchema,
+  publicSearchQuerySchema,
+  uuidSchema,
+  type PublicQuoteQuery,
+  type PublicSearchQuery,
+} from '@romeo/shared';
+import { validate } from '../../middleware/validate.js';
+import { AvailabilityService } from '../../services/availability.service.js';
+import { PricingService } from '../../services/pricing.service.js';
+import { SearchService } from '../../services/search.service.js';
+
+const idParamSchema = z.object({ id: uuidSchema });
+
+export const publicRouter = Router();
+
+publicRouter.get(
+  '/search',
+  validate(publicSearchQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await SearchService.searchFarmhouses(
+        req.validatedQuery as PublicSearchQuery
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+publicRouter.get(
+  '/farmhouses/:id/quote',
+  validate(idParamSchema, 'params'),
+  validate(publicQuoteQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const q = req.validatedQuery as PublicQuoteQuery;
+
+      const [availability, quote] = await Promise.all([
+        AvailabilityService.checkFarmhouseAvailability(
+          id,
+          q.check_in,
+          q.check_out,
+          q.guests
+        ),
+        PricingService.calculateQuote({
+          farmhouseId: id,
+          checkIn: q.check_in,
+          checkOut: q.check_out,
+          guestCount: q.guests,
+          couponCode: q.coupon,
+          addOnIds: q.add_ons,
+        }),
+      ]);
+
+      res.status(200).json({
+        data: {
+          availability_status: availability.available ? 'AVAILABLE' : 'UNAVAILABLE',
+          unavailable_reason: availability.unavailableReason,
+          quote,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

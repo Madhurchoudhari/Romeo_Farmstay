@@ -1,0 +1,128 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  PermissionKey,
+  cancelBookingSchema,
+  checkoutSchema,
+  createHoldV2Schema,
+  uuidSchema,
+  type CancelBookingInput,
+  type CheckoutInput,
+  type CreateHoldV2Input,
+} from '@romeo/shared';
+import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
+import { validate } from '../../middleware/validate.js';
+import { BookingService } from '../../services/booking.service.js';
+import { BookingLifecycleService } from '../../services/bookingLifecycle.service.js';
+import { CheckoutService } from '../../services/checkout.service.js';
+import { HoldService } from '../../services/hold.service.js';
+
+const idParamSchema = z.object({ id: uuidSchema });
+
+export const customerRouter = Router();
+
+customerRouter.use(authenticate);
+
+customerRouter.get(
+  '/bookings/:id',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const booking = await BookingService.getCustomerBookingById(id, getAuth(req));
+      res.status(200).json({ data: booking });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+customerRouter.post(
+  '/holds',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  validate(createHoldV2Schema),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const body = req.validatedBody as CreateHoldV2Input;
+      const headerKey = req.header('idempotency-key');
+      const idempotencyKey =
+        body.idempotencyKey ?? (headerKey && headerKey.trim().length > 0 ? headerKey.trim() : undefined);
+
+      const hold = await HoldService.createHold(
+        { ...body, idempotencyKey },
+        auth.userId,
+        {
+          ipAddress: auth.ipAddress,
+          correlationId: req.correlationId,
+        }
+      );
+      res.status(201).json({ data: hold });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+customerRouter.post(
+  '/checkout',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  validate(checkoutSchema),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const body = req.validatedBody as CheckoutInput;
+      const headerKey = req.header('idempotency-key');
+      const idempotencyKey =
+        body.idempotencyKey ?? (headerKey && headerKey.trim().length > 0 ? headerKey.trim() : undefined);
+
+      const result = await CheckoutService.checkout(
+        { ...body, idempotencyKey },
+        auth.userId,
+        {
+          ipAddress: auth.ipAddress,
+          correlationId: req.correlationId,
+        }
+      );
+      res.status(201).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+customerRouter.get(
+  '/bookings/:ref/status',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  async (req, res, next) => {
+    try {
+      const ref = String(req.params.ref ?? '');
+      const status = await BookingLifecycleService.getBookingStatusByRef(ref, getAuth(req));
+      res.status(200).json({ data: status });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+customerRouter.post(
+  '/bookings/:id/cancel',
+  requirePermission(PermissionKey.BOOKING_CANCEL_OWN_CUSTOMER),
+  validate(idParamSchema, 'params'),
+  validate(cancelBookingSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const result = await BookingLifecycleService.cancelByCustomer(
+        id,
+        req.validatedBody as CancelBookingInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
