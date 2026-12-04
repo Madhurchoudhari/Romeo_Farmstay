@@ -1,0 +1,107 @@
+# Render Blueprint — Romeo Farmstay platform
+# Deploy: Render Dashboard → New → Blueprint → connect this repo.
+# After first deploy, copy the generated *.onrender.com URLs into CORS_ORIGINS
+# (already pre-filled below) and set real secrets in the dashboard.
+
+services:
+  # ---------------- API ----------------
+  - type: web
+    name: romeo-api
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @romeo/shared build && pnpm --filter @romeo/api db:generate && pnpm --filter @romeo/api build
+    preDeployCommand: pnpm --filter @romeo/api db:migrate
+    startCommand: cd apps/api && pnpm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: romeo-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: romeo-redis
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: '15m'
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: '7d'
+      # CORS: web + admin panel origins. Add your custom domain here if you map one.
+      - key: CORS_ORIGINS
+        value: https://romeo-web.onrender.com,https://romeo-admin.onrender.com
+      - key: PAYMENT_GATEWAY
+        value: mock # switch to razorpay + set keys for live payments
+      - key: SMS_PROVIDER
+        value: mock # switch to msg91 + set keys for real OTP SMS
+      - key: EMAIL_PROVIDER
+        value: mock # switch to smtp + set keys for real emails
+      - key: DEFAULT_TIMEZONE
+        value: Asia/Kolkata
+      - key: DEFAULT_CURRENCY
+        value: INR
+      - key: RUN_INPROCESS_WORKERS
+        value: 'true'
+      # Set these in the Render dashboard (never commit secrets):
+      # RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
+      # MSG91_AUTH_KEY, MSG91_TEMPLATE_ID
+      # SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, EMAIL_FROM
+      # ALERT_WEBHOOK_URL, SENTRY_DSN (optional)
+
+  # ---------------- Customer Website (Next.js) ----------------
+  - type: web
+    name: romeo-web
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @romeo/shared build && pnpm --filter @romeo/web build
+    startCommand: cd apps/web && pnpm start
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      # Server-side rewrites /api/v1/* -> API. Browser stays same-origin => no CORS needed.
+      - key: API_INTERNAL_URL
+        value: https://romeo-api.onrender.com
+      # NEXT_PUBLIC_API_BASE_URL intentionally unset: web uses same-origin /api/v1 proxy.
+
+  # ---------------- Admin Panel (React/Vite static SPA) ----------------
+  - type: web
+    name: romeo-admin
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @romeo/shared build && pnpm --filter @romeo/admin build
+    staticPublishPath: apps/admin/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: VITE_API_BASE_URL
+        value: https://romeo-api.onrender.com/api/v1
+
+  # ---------------- PostgreSQL ----------------
+  - type: postgres
+    name: romeo-db
+    plan: basic-256mb
+    databaseName: romeo_farmstay
+    user: romeo
+
+  # ---------------- Redis (BullMQ queues) ----------------
+  - type: keyvalue
+    name: romeo-redis
+    plan: free
+    ipAllowList: []

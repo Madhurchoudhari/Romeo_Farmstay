@@ -1,85 +1,46 @@
-# Romeo Farmstay — Deployment Guide (Single Linux VPS in India)
+# Render Deployment
 
-## 1. Architecture Overview
+`render.yaml` blueprint repo root me hai — poora stack ek saath deploy hota hai.
 
-- **OS:** Ubuntu 24.04 LTS (Mumbai / Bangalore region VPS, e.g. 2–4 vCPU, 4–8 GB RAM).
-- **Reverse Proxy:** Nginx + Let's Encrypt (`certbot`) terminating TLS and routing:
-  - `romeofarmstay.in` -> `127.0.0.1:3000` (`romeo-web`, Next.js)
-  - `admin.romeofarmstay.in` -> `/var/www/romeo-farmstay/apps/admin/dist` (static Vite bundle)
-  - `api.romeofarmstay.in` -> `127.0.0.1:4000` (`romeo-api`, Express)
-- **Process Manager (PM2):** Defined in [ecosystem.config.cjs](file:///e:/Romeofarmstay/deploy/ecosystem.config.cjs):
-  - `romeo-api` (`RUN_INPROCESS_WORKERS=false`, cluster mode)
-  - `romeo-worker` (`apps/api/dist/worker.js`, standalone BullMQ worker process)
-  - `romeo-web` (`next start -p 3000`)
-- **Database (PostgreSQL 16+):** Local or managed PostgreSQL with `btree_gist` extension enabled.
-  - Use a dedicated migration role for `prisma migrate deploy`, and a least-privilege app role (`SELECT, INSERT, UPDATE, DELETE` on app tables only) for `DATABASE_URL` in runtime `.env`.
-- **Redis 7+:** Bound to `127.0.0.1`, `requirepass` configured, AOF persistence enabled (`appendonly yes`).
+## Services
 
----
+| Service | Type | URL pattern | Notes |
+|---|---|---|---|
+| `romeo-api` | Web (Node) | romeo-api.onrender.com | Express API, health check `/api/v1/health` |
+| `romeo-web` | Web (Node) | romeo-web.onrender.com | Next.js customer site |
+| `romeo-admin` | Static SPA | romeo-admin.onrender.com | React/Vite admin panel |
+| `romeo-db` | PostgreSQL | — | `DATABASE_URL` auto-injected |
+| `romeo-redis` | Key Value | — | `REDIS_URL` auto-injected (BullMQ) |
 
-## 2. Initial VPS Provisioning Steps
+## Deploy steps
 
-```bash
-# 1. Install Node 22, pnpm 9, pm2, nginx, certbot, postgresql-16, redis-server
-sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx postgresql postgresql-contrib redis-server
-npm install -g pnpm@9 pm2
+1. Render Dashboard → **New → Blueprint** → repo connect karo.
+2. Blueprint `render.yaml` detect hoga — **Apply** karo. Pehli baar me
+   `romeo-db` migrate + seed nahi hota; migrate `preDeployCommand` se automatic
+   hota hai. Seed ke liye Render Shell me:
+   `cd apps/api && pnpm db:seed`
+3. Dashboard me in services ke env vars set karo (values kabhi commit mat karo):
+   - `romeo-api`: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
+     (live payments ke liye `PAYMENT_GATEWAY=razorpay` bhi change karo)
+   - `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` + `SMS_PROVIDER=msg91` (real OTP)
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` + `EMAIL_PROVIDER=smtp`
+   - `ALERT_WEBHOOK_URL`, `SENTRY_DSN` (optional)
 
-# 2. Configure PostgreSQL least-privilege app user & btree_gist
-sudo -u postgres psql -c "CREATE DATABASE romeo_farmstay;"
-sudo -u postgres psql -d romeo_farmstay -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
+## CORS
 
-# 3. Configure Redis password & AOF in /etc/redis/redis.conf
-# requirepass <STRONG_REDIS_PASSWORD>
-# appendonly yes
-# bind 127.0.0.1 ::1
-sudo systemctl restart redis-server
+- **Web:** same-origin `/api/v1` rewrite use karta hai → CORS ki zaroorat hi nahi.
+- **Admin:** cross-origin call karta hai → `CORS_ORIGINS` me
+  `https://romeo-admin.onrender.com` already set hai.
+- Custom domain lagao to `romeo-api` ke `CORS_ORIGINS` me wo domain add karo.
 
-# 4. Clone repo to /var/www/romeo-farmstay, create .env files, install & build
-cd /var/www/romeo-farmstay
-pnpm install --frozen-lockfile
-pnpm --filter @romeo/shared build
-pnpm --filter @romeo/api db:generate
-pnpm --filter @romeo/api db:migrate
-pnpm --filter @romeo/api build
-pnpm --filter @romeo/admin build
-pnpm --filter @romeo/web build
+## Razorpay webhook
 
-# 5. Start processes & configure Nginx + SSL
-pm2 start deploy/ecosystem.config.cjs
-pm2 save
-sudo cp deploy/nginx/romeo-farmstay.conf /etc/nginx/sites-available/romeo-farmstay
-sudo ln -s /etc/nginx/sites-available/romeo-farmstay /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d romeofarmstay.in -d www.romeofarmstay.in -d admin.romeofarmstay.in -d api.romeofarmstay.in
-```
+Live payments ke liye Razorpay dashboard me webhook URL:
+`https://romeo-api.onrender.com/api/v1/webhooks/razorpay`
 
----
+## Notes
 
-## 3. Automated Backups & Smoke Tests
-
-- **Daily Backup Cron (02:30 IST):**
-  ```cron
-  30 2 * * * DATABASE_URL="postgresql://..." /var/www/romeo-farmstay/scripts/backup-db.sh >> /var/log/romeo-backup.log 2>&1
-  ```
-- **Post-Deploy Smoke Test:**
-  ```bash
-  API_URL=https://api.romeofarmstay.in WEB_URL=https://romeofarmstay.in ADMIN_URL=https://admin.romeofarmstay.in ./scripts/smoke-test.sh
-  ```
-
----
-
-## 4. Razorpay LIVE-Mode & External Services Checklist
-
-1. **Razorpay LIVE Switch:**
-   - Complete Razorpay KYC and activate LIVE mode.
-   - Set `PAYMENT_GATEWAY=razorpay`, `RAZORPAY_KEY_ID=rzp_live_...`, `RAZORPAY_KEY_SECRET=...`, `RAZORPAY_WEBHOOK_SECRET=...` in `apps/api/.env` and `NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...` in `apps/web/.env`.
-   - Register `https://api.romeofarmstay.in/api/v1/webhooks/razorpay` in Razorpay Dashboard -> Webhooks for `payment.captured`, `payment.failed`, `refund.processed`, `refund.failed`.
-   - Run a ₹1 live test booking and full refund end-to-end.
-2. **SMS (MSG91) & Email (SMTP):**
-   - Set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, and DLT-approved `MSG91_TEMPLATE_ID`.
-   - Verify OTP delivery on Jio, Airtel, and Vi numbers.
-3. **Push Notifications (Expo / FCM / APNs):**
-   - Upload FCM v1 service account key & APNs `.p8` key in Expo EAS (`eas credentials`).
-4. **DNS, SSL & Monitoring:**
-   - Verify A records for `@`, `www`, `admin`, `api` point to VPS IP.
-   - Configure uptime monitor (BetterStack / UptimeRobot) on `https://api.romeofarmstay.in/api/v1/health/ready` (1-min interval) and set `SENTRY_DSN` + `ALERT_WEBHOOK_URL`.
+- Free tier pe services 15 min inactivity ke baad sleep karti hain — pehli
+  request ~1 min lag sakti hai. Production ke liye `plan: starter` pe upgrade karo.
+- `JWT_*_SECRET` auto-generate hote hain — manually set mat karo.
+- Mobile app (Expo) ke liye API URL `https://romeo-api.onrender.com` use karo.

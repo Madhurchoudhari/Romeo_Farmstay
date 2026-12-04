@@ -7,3 +7,6 @@ build/
 *.log
 coverage/
 prisma/generated/
+
+# Next.js build output
+.next/
