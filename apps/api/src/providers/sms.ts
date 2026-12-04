@@ -15,8 +15,12 @@ export interface SmsProvider {
  * Mock SMS adapter for local dev/testing. Never logs OTP or raw phone number.
  */
 export class MockSmsAdapter implements SmsProvider {
-  sendOtp(_phone: string, _otp: string, ttlSeconds: number): Promise<SmsSendResult> {
-    logger.info({ provider: 'mock', ttlSeconds }, 'OTP dispatched via mock SMS provider');
+  sendOtp(_phone: string, otp: string, ttlSeconds: number): Promise<SmsSendResult> {
+    if (env.NODE_ENV !== 'production') {
+      logger.info({ provider: 'mock', otp, ttlSeconds }, 'OTP dispatched via mock SMS provider (dev mode — OTP logged)');
+    } else {
+      logger.info({ provider: 'mock', ttlSeconds }, 'OTP dispatched via mock SMS provider');
+    }
     return Promise.resolve({
       provider: 'mock',
       messageId: `mock_${Date.now().toString(36)}`,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, MapPin, ShieldCheck, Users } from 'lucide-react';
@@ -23,6 +23,7 @@ export function FarmhousePhotoCard({
 }: FarmhousePhotoCardProps) {
   const photos = getFarmhouseGallery(farmhouse.slug);
   const [photoIdx, setPhotoIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
   const activePhoto = photos[photoIdx] ?? photos[0];
   const detailHref = `/farmhouses/${farmhouse.slug}?check_in=${checkIn}&check_out=${checkOut}&guests=${guests}`;
 
@@ -32,23 +33,37 @@ export function FarmhousePhotoCard({
     setPhotoIdx((prev) => (prev === 0 ? photos.length - 1 : prev - 1));
   };
 
-  const nextPhoto = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const nextPhoto = (e?: React.MouseEvent) => {
+    e?.preventDefault();
+    e?.stopPropagation();
     setPhotoIdx((prev) => (prev + 1) % photos.length);
   };
 
+  useEffect(() => {
+    if (photos.length <= 1 || paused) return;
+    const timer = setInterval(() => {
+      setPhotoIdx((prev) => (prev + 1) % photos.length);
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [photos.length, paused]);
+
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl">
+    <article
+      className="group flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
       {/* Multi-Photo Carousel Header */}
       <Link href={detailHref} className="relative block aspect-[4/3] w-full overflow-hidden bg-[#234735]">
-        <Image
-          src={activePhoto.url}
-          alt={`${farmhouse.name} — ${activePhoto.caption}`}
-          fill
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          className="object-cover transition-transform duration-500 group-hover:scale-105"
-        />
+        <div key={activePhoto.url} className="absolute inset-0 animate-photo-swap">
+          <Image
+            src={activePhoto.url}
+            alt={`${farmhouse.name} — ${activePhoto.caption}`}
+            fill
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            className="object-cover"
+          />
+        </div>
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1B3829]/70 via-black/10 to-black/25"

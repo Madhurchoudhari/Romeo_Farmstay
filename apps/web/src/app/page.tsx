@@ -11,6 +11,8 @@ import {
   Trees,
 } from 'lucide-react';
 import { HeroSection } from '@/components/home/HeroSection';
+import { ScrollGallery } from '@/components/home/ScrollGallery';
+import { DragScroll } from '@/components/ui/DragScroll';
 import { FarmhousePhotoCard } from '@/components/search/FarmhousePhotoCard';
 import { SearchBar } from '@/components/search/SearchBar';
 import { RevealOnScroll } from '@/components/ui/RevealOnScroll';
@@ -96,68 +98,41 @@ export default async function HomePage() {
               </p>
             </div>
           ) : (
-            <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <DragScroll className="mt-8">
               {featured.map((fh) => (
-                <FarmhousePhotoCard
-                  key={fh.id}
-                  farmhouse={fh}
-                  checkIn={checkIn}
-                  checkOut={checkOut}
-                  guests={2}
-                />
+                <div key={fh.id} className="w-[280px] shrink-0 snap-start sm:w-[340px]">
+                  <FarmhousePhotoCard
+                    farmhouse={fh}
+                    checkIn={checkIn}
+                    checkOut={checkOut}
+                    guests={2}
+                  />
+                </div>
               ))}
-            </div>
+            </DragScroll>
           )}
         </RevealOnScroll>
       </section>
 
       {/* 4. The Romeo Collective — Light Sage (#EDF2E9) */}
-      <section className="bg-sage-light py-16 sm:py-20">
-        <RevealOnScroll className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-              The Romeo Collective
-            </p>
-            <h2 className="mt-1.5 font-serif text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-              Curated by Mood &amp; Gathering
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-ink-muted sm:text-base">
-              Whether you are escaping for two quiet nights or hosting an intimate family reunion
-              under the canopy.
-            </p>
-          </div>
-
-          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {CURATED_COLLECTIONS.map((col) => (
-              <Link
-                key={col.id}
-                href={col.href}
-                className="group relative flex h-80 flex-col justify-end overflow-hidden rounded-2xl bg-[#234735] p-5 text-[#F7F6F0] shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
-              >
-                <Image
-                  src={col.image}
-                  alt={col.title}
-                  fill
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                  className="object-cover transition-transform duration-500 group-hover:scale-105"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1B3829]/95 via-[#234735]/35 to-transparent"
-                />
-                <span className="relative z-10 mb-2 w-fit rounded-full bg-sage-light/95 px-3 py-0.5 text-[11px] font-semibold text-primary">
-                  {col.badge}
-                </span>
-                <h3 className="relative z-10 font-serif text-xl font-bold text-white">
-                  {col.title}
-                </h3>
-                <p className="relative z-10 mt-1 text-xs leading-relaxed text-[#EDF2E9]/90">
-                  {col.subtitle}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </RevealOnScroll>
+      <section className="bg-sage-light pb-10 pt-14 sm:pb-16 sm:pt-16 lg:pb-20 lg:pt-20">
+        <ScrollGallery
+          items={CURATED_COLLECTIONS}
+          header={
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                The Romeo Collective
+              </p>
+              <h2 className="mt-1.5 font-serif text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+                Curated by Mood &amp; Gathering
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted sm:text-base">
+                Whether you are escaping for two quiet nights or hosting an intimate family reunion
+                under the canopy. Scroll to explore the collection.
+              </p>
+            </div>
+          }
+        />
       </section>
 
       {/* 5. Popular Destinations — Clean White (#FFFFFF) */}
@@ -309,21 +284,21 @@ export default async function HomePage() {
           </div>
 
           <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
-            <div className="space-y-3 rounded-2xl border border-white/15 bg-white/5 p-6 transition hover:bg-white/10">
+            <div className="space-y-3 rounded-2xl border-2 border-[#8B6F47]/80 bg-[#234735] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_0_18px_rgba(0,0,0,0.35),0_8px_20px_rgba(0,0,0,0.25)] transition hover:-translate-y-0.5">
               <SunMedium className="h-6 w-6 text-sage" />
               <h3 className="font-serif text-xl font-semibold text-white">Pool-Side Breakfasts</h3>
               <p className="text-sm leading-relaxed text-[#EDF2E9]/85">
                 Start slow with local farm-fresh spreads served right beside your private pool.
               </p>
             </div>
-            <div className="space-y-3 rounded-2xl border border-white/15 bg-white/5 p-6 transition hover:bg-white/10">
+            <div className="space-y-3 rounded-2xl border-2 border-[#8B6F47]/80 bg-[#234735] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_0_18px_rgba(0,0,0,0.35),0_8px_20px_rgba(0,0,0,0.25)] transition hover:-translate-y-0.5">
               <Flame className="h-6 w-6 text-sage" />
               <h3 className="font-serif text-xl font-semibold text-white">Evening Bonfires</h3>
               <p className="text-sm leading-relaxed text-[#EDF2E9]/85">
                 Cozy outdoor fire-pits for acoustic nights and unhurried conversations.
               </p>
             </div>
-            <div className="space-y-3 rounded-2xl border border-white/15 bg-white/5 p-6 transition hover:bg-white/10">
+            <div className="space-y-3 rounded-2xl border-2 border-[#8B6F47]/80 bg-[#234735] p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),inset_0_0_18px_rgba(0,0,0,0.35),0_8px_20px_rgba(0,0,0,0.25)] transition hover:-translate-y-0.5">
               <Trees className="h-6 w-6 text-sage" />
               <h3 className="font-serif text-xl font-semibold text-white">Pet-Friendly Lawns</h3>
               <p className="text-sm leading-relaxed text-[#EDF2E9]/85">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Calendar, MapPin, Search, Users } from 'lucide-react';
 import { addDaysIso, diffNights, getTodayIsoInTimezone } from '@/lib/format';
@@ -15,6 +15,24 @@ interface SearchBarProps {
   horizonDays?: number;
 }
 
+const DEFAULT_LOCATION = 'Chhatrapati Sambhajinagar';
+
+const isoToDmY = (iso: string): string =>
+  iso && iso.length === 10 ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '';
+
+const dmyToIso = (dmy: string): string => {
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(dmy);
+  if (!m) return '';
+  const [, dd, mm, yyyy] = m;
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const maskDateInput = (value: string): string => {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  const parts = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean);
+  return parts.join('-');
+};
+
 export function SearchBar({
   initialLocation,
   initialCheckIn,
@@ -26,35 +44,42 @@ export function SearchBar({
   const router = useRouter();
   const today = getTodayIsoInTimezone('Asia/Kolkata');
   const maxDate = addDaysIso(today, horizonDays);
-  const saved = typeof window !== 'undefined' ? loadSearchState() : null;
-
-  const [location, setLocation] = useState(initialLocation ?? saved?.location ?? '');
-  const [checkIn, setCheckIn] = useState(
-    initialCheckIn ?? saved?.check_in ?? addDaysIso(today, 2)
-  );
-  const [checkOut, setCheckOut] = useState(
-    initialCheckOut ?? saved?.check_out ?? addDaysIso(today, 4)
-  );
-  const [guests, setGuests] = useState<number>(initialGuests ?? saved?.guests ?? 4);
+  const [location, setLocation] = useState(initialLocation ?? DEFAULT_LOCATION);
+  const [checkIn, setCheckIn] = useState(isoToDmY(initialCheckIn ?? addDaysIso(today, 2)));
+  const [checkOut, setCheckOut] = useState(isoToDmY(initialCheckOut ?? addDaysIso(today, 4)));
+  const [guests, setGuests] = useState<number>(initialGuests ?? 4);
   const [error, setError] = useState('');
 
-  const nights = checkIn && checkOut ? diffNights(checkIn, checkOut) : 0;
+  const checkInIso = dmyToIso(checkIn);
+  const checkOutIso = dmyToIso(checkOut);
+
+  useEffect(() => {
+    const saved = loadSearchState();
+    if (!saved) return;
+    if (!initialLocation) setLocation(saved.location || DEFAULT_LOCATION);
+    if (!initialCheckIn && saved.check_in) setCheckIn(isoToDmY(saved.check_in));
+    if (!initialCheckOut && saved.check_out) setCheckOut(isoToDmY(saved.check_out));
+    if (!initialGuests) setGuests(saved.guests ?? 4);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const nights = checkInIso && checkOutIso ? diffNights(checkInIso, checkOutIso) : 0;
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
-    if (!checkIn || !checkOut) {
-      setError('Please select check-in and check-out dates.');
+    if (!checkInIso || !checkOutIso) {
+      setError('Please enter valid dates in dd-mm-yyyy format.');
       return;
     }
-    if (checkIn < today) {
+    if (checkInIso < today) {
       setError('Check-in date cannot be in the past.');
       return;
     }
-    if (checkOut <= checkIn) {
+    if (checkOutIso <= checkInIso) {
       setError('Check-out date must be after check-in date.');
       return;
     }
-    if (checkOut > maxDate) {
+    if (checkOutIso > maxDate) {
       setError(`Bookings are open up to ${horizonDays} days ahead.`);
       return;
     }
@@ -64,11 +89,11 @@ export function SearchBar({
     }
 
     setError('');
-    saveSearchState({ location: location.trim(), check_in: checkIn, check_out: checkOut, guests });
+    saveSearchState({ location: location.trim(), check_in: checkInIso, check_out: checkOutIso, guests });
 
     const qs = new URLSearchParams({
-      check_in: checkIn,
-      check_out: checkOut,
+      check_in: checkInIso,
+      check_out: checkOutIso,
       guests: String(guests),
     });
     if (location.trim()) qs.set('location', location.trim());
@@ -94,7 +119,7 @@ export function SearchBar({
           <input
             id="search-location"
             type="text"
-            placeholder="Lonavala, Karjat..."
+            placeholder="e.g. Chhatrapati Sambhajinagar"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
@@ -111,15 +136,18 @@ export function SearchBar({
           </label>
           <input
             id="search-checkin"
-            type="date"
-            min={today}
-            max={maxDate}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="dd-mm-yyyy"
+            maxLength={10}
             value={checkIn}
             onChange={(e) => {
-              const nextIn = e.target.value;
+              const nextIn = maskDateInput(e.target.value);
               setCheckIn(nextIn);
-              if (checkOut <= nextIn) {
-                setCheckOut(addDaysIso(nextIn, Math.max(1, minNightsHint)));
+              const nextInIso = dmyToIso(nextIn);
+              if (nextInIso && checkOutIso && checkOutIso <= nextInIso) {
+                setCheckOut(isoToDmY(addDaysIso(nextInIso, Math.max(1, minNightsHint))));
               }
             }}
             className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
@@ -136,11 +164,13 @@ export function SearchBar({
           </label>
           <input
             id="search-checkout"
-            type="date"
-            min={checkIn ? addDaysIso(checkIn, 1) : addDaysIso(today, 1)}
-            max={maxDate}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="dd-mm-yyyy"
+            maxLength={10}
             value={checkOut}
-            onChange={(e) => setCheckOut(e.target.value)}
+            onChange={(e) => setCheckOut(maskDateInput(e.target.value))}
             className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
           />
         </div>

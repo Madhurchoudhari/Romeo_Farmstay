@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, Trees, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 
 const NAV_LINKS = [
   { href: '/', label: 'Home' },
@@ -17,11 +17,16 @@ export function Wordmark({ light = false }: { light?: boolean }) {
   return (
     <Link
       href="/"
-      className={`inline-flex min-h-[44px] items-center gap-2 font-serif text-xl font-bold tracking-tight transition-colors ${
+      className={`inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap font-serif text-lg font-bold tracking-tight transition-colors sm:text-xl ${
         light ? 'text-[#F7F6F0]' : 'text-primary'
       }`}
     >
-      <Trees className={`h-5 w-5 ${light ? 'text-sage' : 'text-primary'}`} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/assets/images/logo.png"
+        alt="Romeo Farmstay logo"
+        className="h-9 w-9 object-contain"
+      />
       <span>Romeo Farmstay</span>
     </Link>
   );
@@ -32,6 +37,19 @@ export function Header() {
   const isHome = pathname === '/';
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerVisible, setDrawerVisible] = useState(false);
+  const drawerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openDrawer = () => {
+    if (drawerTimer.current) clearTimeout(drawerTimer.current);
+    setDrawerVisible(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => setDrawerOpen(true)));
+  };
+
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    drawerTimer.current = setTimeout(() => setDrawerVisible(false), 320);
+  };
 
   useEffect(() => {
     const onScroll = () => {
@@ -44,7 +62,7 @@ export function Header() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape') closeDrawer();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -58,26 +76,34 @@ export function Header() {
         className={`${isHome ? 'fixed inset-x-0 top-0' : 'sticky top-0'} z-40 transition-all duration-300 ${
           transparentMode
             ? 'bg-gradient-to-b from-[#1B3829]/80 to-transparent text-[#F7F6F0]'
-            : 'border-b border-white/10 bg-[#234735]/95 text-[#F7F6F0] shadow-sm backdrop-blur-md'
+            : 'border-b border-black/5 bg-[#F7F6F0]/70 text-[#234735] shadow-sm backdrop-blur-[24px] backdrop-saturate-150'
         }`}
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Wordmark light />
+          <Wordmark light={transparentMode} />
 
           <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm font-medium md:flex">
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className="inline-flex min-h-[44px] items-center text-[#F7F6F0]/90 transition-colors duration-250 hover:text-sage"
+                className={`inline-flex min-h-[44px] items-center transition-colors duration-250 ${
+                  transparentMode
+                    ? 'text-[#F7F6F0]/90 hover:text-sage'
+                    : 'text-[#234735]/80 hover:text-primary'
+                }`}
               >
                 {item.label}
               </Link>
             ))}
             <Link
               href="/account"
-              className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#F7F6F0]/80 transition-colors duration-250 hover:text-white"
+              className={`inline-flex min-h-[44px] items-center text-xs font-medium transition-colors duration-250 ${
+                transparentMode
+                  ? 'text-[#F7F6F0]/80 hover:text-white'
+                  : 'text-[#234735]/70 hover:text-primary'
+              }`}
             >
               My Bookings
             </Link>
@@ -90,25 +116,35 @@ export function Header() {
 
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
+            onClick={openDrawer}
             aria-label="Open navigation menu"
             aria-expanded={drawerOpen}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-[#234735]/60 text-[#F7F6F0] transition-colors duration-250 hover:bg-[#234735] md:hidden"
+            className={`group inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-300 hover:scale-110 active:scale-90 md:hidden ${
+              transparentMode
+                ? 'text-[#F7F6F0] hover:bg-white/15'
+                : 'text-[#234735] hover:bg-black/5'
+            }`}
           >
-            <Menu className="h-5 w-5" />
+            <span className="relative block h-5 w-5">
+              <Menu className="absolute inset-0 h-5 w-5 transition-all duration-300 group-hover:rotate-90" />
+            </span>
           </button>
         </div>
       </header>
 
       {/* Mobile Slide-In Drawer */}
-      {drawerOpen && (
+      {drawerVisible && (
         <div
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs md:hidden"
-          onClick={() => setDrawerOpen(false)}
+          className={`fixed inset-0 z-50 bg-black/30 backdrop-blur-xs transition-opacity duration-300 md:hidden ${
+            drawerOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+          onClick={closeDrawer}
         >
           <aside
             aria-label="Mobile navigation"
-            className="ml-auto flex h-full w-72 max-w-[85vw] flex-col justify-between bg-[#234735] p-6 text-[#F7F6F0] shadow-2xl"
+            className={`ml-auto flex h-full w-72 max-w-[85vw] flex-col justify-between border-l border-black/5 bg-[#F7F6F0]/95 p-6 text-[#234735] shadow-2xl backdrop-blur-2xl transition-transform duration-300 ease-out ${
+              drawerOpen ? 'translate-x-0' : 'translate-x-full'
+            }`}
             style={{
               paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
               paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))',
@@ -116,13 +152,13 @@ export function Header() {
             onClick={(e) => e.stopPropagation()}
           >
             <div>
-              <div className="flex items-center justify-between border-b border-white/15 pb-4">
-                <Wordmark light />
+              <div className="flex items-center justify-between border-b border-black/10 pb-4">
+                <Wordmark />
                 <button
                   type="button"
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={closeDrawer}
                   aria-label="Close navigation menu"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 text-[#F7F6F0] hover:bg-white/10"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#234735] transition-all duration-300 hover:rotate-90 hover:bg-black/5"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -133,16 +169,16 @@ export function Header() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setDrawerOpen(false)}
-                    className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#F7F6F0]/90 transition-colors hover:bg-white/10 hover:text-sage"
+                    onClick={closeDrawer}
+                    className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#234735]/85 transition-colors hover:bg-black/5 hover:text-primary"
                   >
                     {item.label}
                   </Link>
                 ))}
                 <Link
                   href="/account"
-                  onClick={() => setDrawerOpen(false)}
-                  className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#F7F6F0]/90 transition-colors hover:bg-white/10 hover:text-sage"
+                  onClick={closeDrawer}
+                  className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-[#234735]/85 transition-colors hover:bg-black/5 hover:text-primary"
                 >
                   My Bookings
                 </Link>
@@ -151,7 +187,7 @@ export function Header() {
 
             <Link
               href="/#booking"
-              onClick={() => setDrawerOpen(false)}
+              onClick={closeDrawer}
               className="btn-book-now w-full"
             >
               <span className="btn-book-now-inner min-h-[46px] w-full px-5 py-2.5 text-sm">
