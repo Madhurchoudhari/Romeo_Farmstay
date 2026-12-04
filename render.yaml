@@ -11,8 +11,7 @@ services:
     plan: free
     rootDir: .
     buildCommand: pnpm install --frozen-lockfile && pnpm --filter @romeo/shared build && pnpm --filter @romeo/api db:generate && pnpm --filter @romeo/api build
-    preDeployCommand: pnpm --filter @romeo/api db:migrate
-    startCommand: cd apps/api && pnpm start
+    startCommand: cd apps/api && pnpm db:migrate && pnpm start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_VERSION
@@ -78,7 +77,7 @@ services:
   # ---------------- Admin Panel (React/Vite static SPA) ----------------
   - type: web
     name: romeo-admin
-    runtime: node
+    runtime: static
     plan: free
     rootDir: .
     buildCommand: pnpm install --frozen-lockfile && pnpm --filter @romeo/shared build && pnpm --filter @romeo/admin build
@@ -88,8 +87,6 @@ services:
         source: /*
         destination: /index.html
     envVars:
-      - key: NODE_VERSION
-        value: '22'
       - key: VITE_API_BASE_URL
         value: https://romeo-api.onrender.com/api/v1
 
