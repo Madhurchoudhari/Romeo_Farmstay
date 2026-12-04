@@ -250,6 +250,7 @@ export class CheckoutService {
         }
 
         if (mode === BookingMode.REQUEST_TO_BOOK) {
+          const requestPayload = { referenceCode, farmhouseName: hold.farmhouse.name };
           await NotificationService.enqueue(
             {
               bookingId: booking.id,
@@ -257,10 +258,23 @@ export class CheckoutService {
               channel: NotificationChannel.SMS,
               template: NotificationTemplate.REQUEST_RECEIVED,
               recipientAddress: input.phone,
-              payload: { referenceCode, farmhouseName: hold.farmhouse.name },
+              payload: requestPayload,
             },
             tx
           );
+          if (input.email) {
+            await NotificationService.enqueue(
+              {
+                bookingId: booking.id,
+                recipientUserId: actorUserId,
+                channel: NotificationChannel.EMAIL,
+                template: NotificationTemplate.REQUEST_RECEIVED,
+                recipientAddress: input.email,
+                payload: requestPayload,
+              },
+              tx
+            );
+          }
         }
 
         await recordAuditLog(

@@ -20,6 +20,7 @@ export enum PermissionKey {
   MEDIA_VIEW_PRIVATE_OWN_FARMHOUSE = 'media:view_private_own_farmhouse',
   CALENDAR_MANAGE_OWN = 'calendar:manage_own',
   PRICING_MANAGE_OWN = 'pricing:manage_own',
+  COUPON_MANAGE = 'coupon:manage',
   BOOKING_SETTINGS_MANAGE_OWN = 'booking_settings:manage_own',
   BOOKING_APPROVE_REJECT_OWN = 'booking:approve_reject_own',
   BOOKING_CANCEL_OWN_CUSTOMER = 'booking:cancel_own_customer',

@@ -294,6 +294,12 @@ export class WebhookService {
         tx
       );
 
+      const confirmedPayload = {
+        referenceCode: booking.referenceCode,
+        farmhouseName: booking.farmhouse.name,
+        checkIn: checkInIso,
+        checkOut: checkOutIso,
+      };
       if (booking.customerPhone) {
         await NotificationService.enqueue(
           {
@@ -302,12 +308,20 @@ export class WebhookService {
             channel: NotificationChannel.SMS,
             template: NotificationTemplate.BOOKING_CONFIRMED,
             recipientAddress: booking.customerPhone,
-            payload: {
-              referenceCode: booking.referenceCode,
-              farmhouseName: booking.farmhouse.name,
-              checkIn: checkInIso,
-              checkOut: checkOutIso,
-            },
+            payload: confirmedPayload,
+          },
+          tx
+        );
+      }
+      if (booking.customerEmail) {
+        await NotificationService.enqueue(
+          {
+            bookingId: booking.id,
+            recipientUserId: booking.customerId,
+            channel: NotificationChannel.EMAIL,
+            template: NotificationTemplate.BOOKING_CONFIRMED,
+            recipientAddress: booking.customerEmail,
+            payload: confirmedPayload,
           },
           tx
         );

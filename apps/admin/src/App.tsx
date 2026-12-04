@@ -8,13 +8,24 @@ import { ToastProvider } from './components/ui/Toast.js';
 import { ForbiddenPage } from './pages/ForbiddenPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { NotFoundPage } from './pages/NotFoundPage.js';
+import { AdminCouponsPage } from './pages/admin/CouponsPage.js';
 import { BookingDetailPage } from './pages/admin/BookingDetailPage.js';
 import { BookingsListPage } from './pages/admin/BookingsListPage.js';
 import { CalendarPage } from './pages/admin/CalendarPage.js';
+import { AdminCustomersPage } from './pages/admin/CustomersPage.js';
 import { MyFarmhousePage } from './pages/admin/MyFarmhousePage.js';
+import { AdminPaymentsPage } from './pages/admin/PaymentsPage.js';
 import { PricingPage } from './pages/admin/PricingPage.js';
+import { AdminReportsPage } from './pages/admin/ReportsPage.js';
 import { AdminsManagePage } from './pages/superadmin/AdminsManagePage.js';
+import { SuperAdminAuditLogsPage } from './pages/superadmin/AuditLogsPage.js';
+import { SuperAdminBookingsPage } from './pages/superadmin/BookingsPage.js';
+import { SuperAdminCouponsPage } from './pages/superadmin/CouponsPage.js';
+import { SuperAdminCustomersPage } from './pages/superadmin/CustomersPage.js';
+import { SuperAdminDashboardPage } from './pages/superadmin/DashboardPage.js';
 import { FarmhousesPage } from './pages/superadmin/FarmhousesPage.js';
+import { SuperAdminSettingsPage } from './pages/superadmin/SettingsPage.js';
+import { SuperAdminTransactionsPage } from './pages/superadmin/TransactionsPage.js';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,7 +40,7 @@ function HomeRedirect() {
   const { isAuthenticated, isInitializing, hasRole } = useAuth();
   if (isInitializing) return null;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (hasRole(RoleName.SUPER_ADMIN)) return <Navigate to="/superadmin/farmhouses" replace />;
+  if (hasRole(RoleName.SUPER_ADMIN)) return <Navigate to="/superadmin/dashboard" replace />;
   return <Navigate to="/admin/bookings" replace />;
 }
 
@@ -50,6 +61,10 @@ export function AppRoutes() {
                 <Route path="bookings/:id" element={<BookingDetailPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
                 <Route path="pricing" element={<PricingPage />} />
+                <Route path="coupons" element={<AdminCouponsPage />} />
+                <Route path="customers" element={<AdminCustomersPage />} />
+                <Route path="payments" element={<AdminPaymentsPage />} />
+                <Route path="reports" element={<AdminReportsPage />} />
                 <Route path="farmhouse" element={<MyFarmhousePage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
@@ -64,8 +79,15 @@ export function AppRoutes() {
           <ProtectedRoute allowedRoles={[RoleName.SUPER_ADMIN]}>
             <AppShell>
               <Routes>
+                <Route path="dashboard" element={<SuperAdminDashboardPage />} />
+                <Route path="bookings" element={<SuperAdminBookingsPage />} />
                 <Route path="farmhouses" element={<FarmhousesPage />} />
                 <Route path="admins" element={<AdminsManagePage />} />
+                <Route path="coupons" element={<SuperAdminCouponsPage />} />
+                <Route path="customers" element={<SuperAdminCustomersPage />} />
+                <Route path="transactions" element={<SuperAdminTransactionsPage />} />
+                <Route path="audit-logs" element={<SuperAdminAuditLogsPage />} />
+                <Route path="settings" element={<SuperAdminSettingsPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </AppShell>

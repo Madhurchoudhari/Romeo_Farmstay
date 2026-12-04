@@ -1,9 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { BookingState } from '@romeo/shared';
 import { useToast } from '@/components/Providers';
-import { WebApiError, webApi, type CustomerBookingDetail } from '@/lib/apiClient';
+import {
+  WebApiError,
+  webApi,
+  type CustomerBookingDetail,
+  type CustomerBookingListItem,
+} from '@/lib/apiClient';
 import { formatDateRange, formatInrFromPaise } from '@/lib/format';
 import { clearCustomerToken, loadCustomerToken, saveCustomerToken } from '@/lib/storage';
 
@@ -14,10 +20,34 @@ export default function AccountPage() {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 
-  const [bookingIdInput, setBookingIdInput] = useState('');
   const [booking, setBooking] = useState<CustomerBookingDetail | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const profileQuery = useQuery({
+    queryKey: ['customer-profile', token],
+    queryFn: () => webApi.getCustomerProfile(token ?? '').then((r) => r.data),
+    enabled: Boolean(token),
+  });
+
+  const bookingsQuery = useQuery({
+    queryKey: ['customer-bookings', token],
+    queryFn: () => webApi.listCustomerBookings(token ?? '', { limit: 50 }),
+    enabled: Boolean(token),
+  });
+
+  const openBooking = async (item: CustomerBookingListItem) => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      const res = await webApi.getBookingById(item.id, token);
+      setBooking(res.data);
+    } catch (err) {
+      showError(err instanceof WebApiError ? err.message : 'Booking not found.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleRequestOtp = async () => {
     setBusy(true);
@@ -46,21 +76,6 @@ export default function AccountPage() {
     }
   };
 
-  const handleLookupBooking = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    if (!token || !bookingIdInput.trim()) return;
-    setBusy(true);
-    try {
-      const res = await webApi.getBookingById(bookingIdInput.trim(), token);
-      setBooking(res.data);
-    } catch (err) {
-      setBooking(null);
-      showError(err instanceof WebApiError ? err.message : 'Booking not found.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCancelBooking = async () => {
     if (!token || !booking) return;
     setBusy(true);
@@ -75,6 +90,7 @@ export default function AccountPage() {
       );
       const refreshed = await webApi.getBookingById(booking.id, token);
       setBooking(refreshed.data);
+      void bookingsQuery.refetch();
     } catch (err) {
       showError(err instanceof WebApiError ? err.message : 'Cancellation failed.');
     } finally {
@@ -157,26 +173,54 @@ export default function AccountPage() {
         </button>
       </div>
 
-      <form
-        onSubmit={(e) => void handleLookupBooking(e)}
-        className="flex gap-2 rounded-lg border border-border bg-surface p-4"
-      >
-        <input
-          aria-label="Booking ID"
-          type="text"
-          value={bookingIdInput}
-          onChange={(e) => setBookingIdInput(e.target.value)}
-          placeholder="Enter your Booking ID (UUID)..."
-          className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
-        />
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-        >
-          Find Booking
-        </button>
-      </form>
+      {profileQuery.data && (
+        <div className="rounded-lg border border-border bg-surface p-4 text-sm">
+          <p className="font-semibold text-ink">{profileQuery.data.fullName}</p>
+          <p className="text-ink-muted">
+            {profileQuery.data.phone ?? profileQuery.data.email ?? ''}
+            {profileQuery.data.city ? ` · ${profileQuery.data.city}` : ''}
+          </p>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        <h2 className="font-serif text-lg font-semibold text-ink">Your bookings</h2>
+        {bookingsQuery.isLoading ? (
+          <div className="h-20 animate-pulse rounded-lg bg-stone-200/80" />
+        ) : bookingsQuery.isError ? (
+          <p className="text-sm text-rose-700">Unable to load bookings.</p>
+        ) : (bookingsQuery.data?.data.length ?? 0) === 0 ? (
+          <p className="rounded-lg border border-border bg-surface p-4 text-sm text-ink-muted">
+            No bookings yet.
+          </p>
+        ) : (
+          bookingsQuery.data?.data.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={busy}
+              onClick={() => void openBooking(item)}
+              className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4 text-left transition-shadow hover:shadow-sm"
+            >
+              <div>
+                <p className="font-semibold text-ink">{item.farmhouse.name}</p>
+                <p className="text-xs text-ink-muted">
+                  {item.referenceCode} · {formatDateRange(item.checkIn, item.checkOut)} ·{' '}
+                  {item.guestCount} guests
+                </p>
+              </div>
+              <div className="text-right">
+                <span className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-semibold text-primary">
+                  {item.bookingState}
+                </span>
+                <p className="mt-1 text-sm font-bold text-primary">
+                  {formatInrFromPaise(item.totalPaise)}
+                </p>
+              </div>
+            </button>
+          ))
+        )}
+      </div>
 
       {booking && (
         <div className="rounded-lg border border-border bg-surface p-5 space-y-4">

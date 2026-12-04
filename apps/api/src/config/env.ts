@@ -23,6 +23,13 @@ const envSchema = z.object({
   SMS_PROVIDER: z.enum(['mock', 'msg91']).default('mock'),
   MSG91_AUTH_KEY: z.string().optional(),
   MSG91_TEMPLATE_ID: z.string().optional(),
+
+  EMAIL_PROVIDER: z.enum(['mock', 'smtp']).default('mock'),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  EMAIL_FROM: z.string().default('Romeo Farmstay <noreply@localhost>'),
   OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
   OTP_LENGTH: z.coerce.number().int().min(4).max(8).default(6),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),

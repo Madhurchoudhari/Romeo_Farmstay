@@ -572,4 +572,132 @@ describe('Romeo Farmstay - Phase 2 Booking Engine', () => {
     await prisma.farmhouse.deleteMany({ where: { locationId: perfLoc.id } });
     await prisma.location.delete({ where: { id: perfLoc.id } });
   });
+
+  it('COUPON-01: Farmhouse admin coupon CRUD is tenant-scoped', async () => {
+    // List fh1 coupons (seeded SAVE20_/EXPIRED_ exist)
+    const listRes = await request(app)
+      .get(`/api/v1/admin/farmhouses/${farmhouse1Id}/coupons?limit=50`)
+      .set('Authorization', `Bearer ${admin1Token}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.length).toBeGreaterThanOrEqual(1);
+    expect(
+      listRes.body.data.some((c: { code: string }) =>
+        c.code.startsWith(`SAVE20_${suffix.toUpperCase()}`)
+      )
+    ).toBe(true);
+
+    // Create a new coupon via API
+    const code = `ADMIN20_${suffix.toUpperCase()}`;
+    const createRes = await request(app)
+      .post(`/api/v1/admin/farmhouses/${farmhouse1Id}/coupons`)
+      .set('Authorization', `Bearer ${admin1Token}`)
+      .send({
+        code,
+        discountType: 'PERCENTAGE',
+        discountValue: 15,
+        usageLimit: 10,
+      });
+    expect(createRes.status).toBe(201);
+    const couponId = createRes.body.data.id as string;
+    expect(createRes.body.data.code).toBe(code);
+    expect(createRes.body.data.farmhouseId).toBe(farmhouse1Id);
+
+    // Duplicate code rejected
+    const dupRes = await request(app)
+      .post(`/api/v1/admin/farmhouses/${farmhouse1Id}/coupons`)
+      .set('Authorization', `Bearer ${admin1Token}`)
+      .send({ code, discountType: 'PERCENTAGE', discountValue: 5 });
+    expect(dupRes.status).toBe(409);
+
+    // Toggle inactive
+    const patchRes = await request(app)
+      .patch(`/api/v1/admin/farmhouses/${farmhouse1Id}/coupons/${couponId}`)
+      .set('Authorization', `Bearer ${admin1Token}`)
+      .send({ isActive: false });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.isActive).toBe(false);
+
+    // Usage stats endpoint
+    const usageRes = await request(app)
+      .get(`/api/v1/admin/coupons/${couponId}/usage`)
+      .set('Authorization', `Bearer ${admin1Token}`);
+    expect(usageRes.status).toBe(200);
+    expect(usageRes.body.data.code).toBe(code);
+
+    // Tenant isolation: admin1 is NOT assigned to farmhouse2 -> 403
+    const crossRes = await request(app)
+      .get(`/api/v1/admin/farmhouses/${farmhouse2Id}/coupons`)
+      .set('Authorization', `Bearer ${admin1Token}`);
+    expect(crossRes.status).toBe(403);
+
+    // Customer role lacks COUPON_MANAGE -> 403
+    const custRes = await request(app)
+      .get(`/api/v1/admin/farmhouses/${farmhouse1Id}/coupons`)
+      .set('Authorization', `Bearer ${customerToken}`);
+    expect(custRes.status).toBe(403);
+
+    // Delete
+    const delRes = await request(app)
+      .delete(`/api/v1/admin/farmhouses/${farmhouse1Id}/coupons/${couponId}`)
+      .set('Authorization', `Bearer ${admin1Token}`);
+    expect(delRes.status).toBe(200);
+  });
+
+  it('PUBLIC-DETAIL-01: Public farmhouse detail returns profile, media, amenities and policy', async () => {
+    const amenity = await prisma.amenity.create({
+      data: { name: `Pool-${suffix}`, slug: `pool-${suffix}`, category: 'Outdoor' },
+    });
+    await prisma.farmhouseAmenity.create({
+      data: { farmhouseId: farmhouse1Id, amenityId: amenity.id },
+    });
+    await prisma.farmhouseMedia.create({
+      data: {
+        farmhouseId: farmhouse1Id,
+        url: 'https://example.com/pool.jpg',
+        mediaType: 'IMAGE',
+        caption: 'Pool view',
+        sortOrder: 1,
+        isPrivate: false,
+      },
+    });
+    await prisma.farmhouseMedia.create({
+      data: {
+        farmhouseId: farmhouse1Id,
+        url: 'https://example.com/secret.jpg',
+        mediaType: 'IMAGE',
+        isPrivate: true,
+      },
+    });
+    await prisma.farmhousePolicy.create({
+      data: {
+        farmhouseId: farmhouse1Id,
+        version: 1,
+        cancellationRules: { freeCancellationHoursBeforeCheckIn: 48, lateFeePercent: 50 },
+        houseRules: ['No smoking', 'No parties'],
+        isActive: true,
+      },
+    });
+
+    const res = await request(app).get(
+      `/api/v1/public/farmhouses/alpha-villa-${suffix}`
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.data.id).toBe(farmhouse1Id);
+    expect(res.body.data.slug).toBe(`alpha-villa-${suffix}`);
+    expect(res.body.data.bookingMode).toBe('INSTANT');
+    expect(res.body.data.maxGuests).toBe(6);
+    expect(res.body.data.starting_price_paise).toBe(1000000);
+    expect(res.body.data.media).toHaveLength(1);
+    expect(res.body.data.media[0].url).toBe('https://example.com/pool.jpg');
+    expect(res.body.data.amenities.map((a: { slug: string }) => a.slug)).toContain(
+      `pool-${suffix}`
+    );
+    expect(res.body.data.policy.version).toBe(1);
+    expect(res.body.data.policy.houseRules).toEqual(['No smoking', 'No parties']);
+    expect(res.body.data.contactEmail).toBeUndefined();
+
+    // Unknown slug -> 404
+    const missing = await request(app).get('/api/v1/public/farmhouses/does-not-exist');
+    expect(missing.status).toBe(404);
+  });
 });

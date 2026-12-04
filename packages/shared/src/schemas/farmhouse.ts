@@ -79,3 +79,62 @@ export type CreateFarmhouseInput = z.infer<typeof createFarmhouseSchema>;
 export type UpdateFarmhouseInput = z.infer<typeof updateFarmhouseSchema>;
 export type UpdateOwnFarmhouseInput = z.infer<typeof updateOwnFarmhouseSchema>;
 export type ListFarmhousesQuery = z.infer<typeof listFarmhousesQuerySchema>;
+
+export const publicFarmhouseSlugSchema = z.object({
+  slug: z.string().trim().min(1).max(160),
+});
+
+export interface PublicFarmhouseMedia {
+  id: string;
+  url: string;
+  mediaType: string;
+  caption: string | null;
+  sortOrder: number;
+}
+
+export interface PublicFarmhouseAmenity {
+  id: string;
+  name: string;
+  slug: string;
+  category: string | null;
+  icon: string | null;
+}
+
+export interface PublicFarmhousePolicy {
+  version: number;
+  cancellationRules: Record<string, unknown> | null;
+  houseRules: unknown;
+}
+
+export interface PublicFarmhouseDetail {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  city: string | null;
+  state: string | null;
+  addressLine1: string | null;
+  pincode: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  contactPhone: string | null;
+  timezone: string;
+  bookingMode: string;
+  maxGuests: number;
+  baseGuests: number | null;
+  bedrooms: number;
+  bathrooms: number;
+  checkInTime: string;
+  checkOutTime: string;
+  minNights: number;
+  maxNights: number;
+  bookingHorizonDays: number;
+  allowExtraGuests: boolean;
+  extraGuestLimit: number;
+  extraGuestChargePaise: number;
+  starting_price_paise: number | null;
+  currency: string;
+  media: PublicFarmhouseMedia[];
+  amenities: PublicFarmhouseAmenity[];
+  policy: PublicFarmhousePolicy | null;
+}

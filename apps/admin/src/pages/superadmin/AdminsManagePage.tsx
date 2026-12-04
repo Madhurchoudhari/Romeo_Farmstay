@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createAdminUserSchema,
   initiateRefundSchema,
@@ -15,6 +15,7 @@ import { api, ApiClientError } from '../../lib/apiClient.js';
 
 export function AdminsManagePage() {
   const { showSuccess, showError } = useToast();
+  const queryClient = useQueryClient();
   const [createdAdminId, setCreatedAdminId] = useState('');
   const [assignAdminId, setAssignAdminId] = useState('');
   const [assignFhId, setAssignFhId] = useState('');
@@ -29,6 +30,11 @@ export function AdminsManagePage() {
     queryFn: () => api.listAllFarmhouses({ page: 1, limit: 100 }),
   });
 
+  const adminsQuery = useQuery({
+    queryKey: ['superadmin-admins-list'],
+    queryFn: () => api.listSuperAdminAdmins({ page: 1, limit: 100 }).then((r) => r.data),
+  });
+
   const createForm = useForm<CreateAdminUserInput>({
     resolver: zodResolver(createAdminUserSchema),
   });
@@ -40,6 +46,7 @@ export function AdminsManagePage() {
       setCreatedAdminId(res.data.id);
       setAssignAdminId(res.data.id);
       createForm.reset();
+      void queryClient.invalidateQueries({ queryKey: ['superadmin-admins-list'] });
     },
     onError: (err) => showError(err instanceof ApiClientError ? err.message : 'Create failed'),
   });
@@ -60,6 +67,7 @@ export function AdminsManagePage() {
     onSuccess: () => {
       showSuccess(`Admin status updated to ${statusTarget ? 'Active' : 'Disabled'}.`);
       setStatusDialogOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['superadmin-admins-list'] });
     },
     onError: (err) => showError(err instanceof ApiClientError ? err.message : 'Update failed'),
   });
@@ -129,12 +137,19 @@ export function AdminsManagePage() {
           <div>
             <h2 className="font-serif text-lg font-semibold text-ink">Assign Admin to Farmhouse</h2>
             <div className="mt-3 space-y-3">
-              <FormField label="Admin User ID (UUID)" htmlFor="assign-adm-id">
-                <Input
+              <FormField label="Admin" htmlFor="assign-adm-id">
+                <Select
                   id="assign-adm-id"
                   value={assignAdminId}
                   onChange={(e) => setAssignAdminId(e.target.value)}
-                />
+                >
+                  <option value="">Select an admin...</option>
+                  {adminsQuery.data?.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.fullName} ({a.email ?? a.phone ?? 'no contact'})
+                    </option>
+                  ))}
+                </Select>
               </FormField>
               <FormField label="Farmhouse" htmlFor="assign-fh-id">
                 <Select
@@ -162,12 +177,19 @@ export function AdminsManagePage() {
           <div className="border-t border-border pt-4">
             <h2 className="font-serif text-lg font-semibold text-ink">Enable / Disable Admin</h2>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Input
-                placeholder="Admin User ID (UUID)"
+              <Select
+                aria-label="Admin to update"
                 value={statusAdminId}
                 onChange={(e) => setStatusAdminId(e.target.value)}
                 className="flex-1"
-              />
+              >
+                <option value="">Select an admin...</option>
+                {adminsQuery.data?.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.fullName} ({a.email ?? 'no email'})
+                  </option>
+                ))}
+              </Select>
               <Button
                 variant="danger"
                 disabled={!statusAdminId}

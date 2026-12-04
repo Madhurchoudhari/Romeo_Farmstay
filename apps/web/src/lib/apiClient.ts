@@ -7,6 +7,7 @@ import type {
   OtpVerifyInput,
   PaginatedResult,
   PaymentState,
+  PublicFarmhouseDetail,
   QuoteBreakdown,
   SearchFarmhouseItem,
 } from '@romeo/shared';
@@ -98,6 +99,30 @@ export interface CustomerBookingDetail {
   statusHistory: Array<{ id: string; toState: BookingState; reason: string | null; createdAt: string }>;
 }
 
+export interface CustomerBookingListItem {
+  id: string;
+  referenceCode: string;
+  checkIn: string;
+  checkOut: string;
+  guestCount: number;
+  bookingState: BookingState;
+  paymentState: PaymentState;
+  totalPaise: number;
+  paidPaise: number;
+  createdAt: string;
+  farmhouse: { id: string; name: string; slug: string; city: string | null; state: string | null };
+}
+
+export interface CustomerProfile {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  email: string | null;
+  city: string | null;
+  phoneVerifiedAt: string | null;
+  createdAt: string;
+}
+
 export const webApi = {
   searchFarmhouses(params: {
     location?: string;
@@ -117,6 +142,12 @@ export const webApi = {
     if (params.limit) qs.set('limit', String(params.limit));
     if (params.sort) qs.set('sort', params.sort);
     return fetchApi<PaginatedResult<SearchFarmhouseItem>>(`/public/search?${qs.toString()}`);
+  },
+
+  getPublicFarmhouse(slug: string) {
+    return fetchApi<{ data: PublicFarmhouseDetail }>(
+      `/public/farmhouses/${encodeURIComponent(slug)}`
+    );
   },
 
   getQuote(params: {
@@ -178,6 +209,35 @@ export const webApi = {
     return fetchApi<{ data: BookingStatusApiResult }>(
       `/customer/bookings/${encodeURIComponent(referenceCode)}/status`,
       {},
+      token
+    );
+  },
+
+  listCustomerBookings(
+    token: string,
+    params?: { bookingState?: BookingState; paymentState?: PaymentState; page?: number; limit?: number }
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.bookingState) qs.set('bookingState', params.bookingState);
+    if (params?.paymentState) qs.set('paymentState', params.paymentState);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString();
+    return fetchApi<PaginatedResult<CustomerBookingListItem>>(
+      `/customer/bookings${suffix ? `?${suffix}` : ''}`,
+      {},
+      token
+    );
+  },
+
+  getCustomerProfile(token: string) {
+    return fetchApi<{ data: CustomerProfile }>('/customer/profile', {}, token);
+  },
+
+  updateCustomerProfile(input: { fullName?: string; city?: string | null }, token: string) {
+    return fetchApi<{ data: CustomerProfile }>(
+      '/customer/profile',
+      { method: 'PATCH', body: JSON.stringify(input) },
       token
     );
   },

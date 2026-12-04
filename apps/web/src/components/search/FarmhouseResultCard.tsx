@@ -1,13 +1,15 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
-import { CalendarCheck2, Sparkles } from 'lucide-react';
+import { CalendarCheck2, MapPin, Sparkles } from 'lucide-react';
 import {
   AvailabilityStatus,
   UnavailableReason,
   type SearchFarmhouseItem,
 } from '@romeo/shared';
 import { formatDateRange, formatInrFromPaise } from '@/lib/format';
+import { getFarmhouseGallery } from '@/lib/mediaFallback';
 
 const REASON_LABELS: Record<UnavailableReason, string> = {
   [UnavailableReason.BOOKED]: 'Booked for selected dates',
@@ -35,6 +37,7 @@ export function FarmhouseResultCard({
 }: FarmhouseResultCardProps) {
   const isAvailable = item.availability_status === AvailabilityStatus.AVAILABLE;
   const detailHref = `/farmhouses/${item.slug}?check_in=${checkIn}&check_out=${checkOut}&guests=${guests}`;
+  const coverPhoto = getFarmhouseGallery(item.slug)[0];
 
   const shiftLabel = item.suggestion
     ? item.suggestion.shift_days > 0
@@ -51,21 +54,27 @@ export function FarmhouseResultCard({
       }`}
     >
       <div className="grid grid-cols-1 sm:grid-cols-3">
-        <div
-          className={`flex min-h-[160px] flex-col justify-between p-4 text-primary-foreground ${
-            isAvailable
-              ? 'bg-gradient-to-br from-primary to-primary-hover'
-              : 'bg-gradient-to-br from-stone-500 to-stone-600'
-          }`}
-        >
+        <div className="relative flex min-h-[200px] flex-col justify-between overflow-hidden bg-[#234735] p-4 text-primary-foreground">
+          <Image
+            src={coverPhoto.url}
+            alt={`${item.name} — ${coverPhoto.caption}`}
+            fill
+            sizes="(max-width: 640px) 100vw, 33vw"
+            className={`object-cover ${isAvailable ? '' : 'grayscale opacity-65'}`}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#1B3829]/80 via-black/20 to-black/35"
+          />
           <span
-            className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-              isAvailable ? 'bg-gold text-ink' : 'bg-stone-900/70 text-white'
+            className={`relative z-10 inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              isAvailable ? 'bg-[#EDF2E9] text-[#234735]' : 'bg-stone-900/85 text-white'
             }`}
           >
             {isAvailable ? 'Available for your dates' : 'Booked'}
           </span>
-          <span className="text-xs opacity-90">
+          <span className="relative z-10 inline-flex items-center gap-1 text-xs font-medium text-white/95">
+            <MapPin className="h-3.5 w-3.5 text-sage" />
             {item.city ?? 'India'} · Max {item.maxGuests} guests
           </span>
         </div>
@@ -86,9 +95,9 @@ export function FarmhouseResultCard({
             )}
 
             {!isAvailable && item.suggestion && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-gold/60 bg-gold/15 px-3 py-2 text-xs">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-sage/60 bg-sage-light px-3 py-2 text-xs">
                 <span className="flex items-center gap-1.5 font-medium text-ink">
-                  <Sparkles className="h-3.5 w-3.5 text-terracotta" />
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
                   Free if you {shiftLabel}:{' '}
                   {formatDateRange(item.suggestion.check_in, item.suggestion.check_out)} (
                   {item.suggestion.nights} night{item.suggestion.nights > 1 ? 's' : ''})

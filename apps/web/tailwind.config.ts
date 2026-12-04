@@ -10,6 +10,11 @@ const config: Config = {
           hover: 'var(--color-primary-hover)',
           foreground: 'var(--color-primary-foreground)',
         },
+        sage: {
+          DEFAULT: 'var(--color-sage)',
+          light: 'var(--color-sage-light)',
+        },
+        olive: 'var(--color-olive)',
         cream: 'var(--color-bg)',
         surface: 'var(--color-surface)',
         terracotta: {

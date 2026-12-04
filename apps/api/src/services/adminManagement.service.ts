@@ -1,4 +1,4 @@
-import { RoleName } from '@prisma/client';
+import { Prisma, RoleName } from '@prisma/client';
 import type {
   AssignAdminFarmhousesInput,
   CreateAdminUserInput,
@@ -11,6 +11,61 @@ import type { AuthContext } from '../types/express.js';
 import { recordAuditLog } from './audit.service.js';
 
 export class AdminManagementService {
+  static async listAdminUsers(query: { page: number; limit: number; search?: string }) {
+    const { page, limit } = query;
+    const skip = (page - 1) * limit;
+
+    const farmhouseAdminRole = await prisma.role.findUnique({
+      where: { name: RoleName.FARMHOUSE_ADMIN },
+    });
+    if (!farmhouseAdminRole) {
+      return { data: [], meta: { page, limit, total: 0, totalPages: 1 } };
+    }
+
+    const where: Prisma.UserWhereInput = {
+      userRoles: { some: { roleId: farmhouseAdminRole.id } },
+      ...(query.search
+        ? {
+            OR: [
+              { fullName: { contains: query.search, mode: 'insensitive' } },
+              { email: { contains: query.search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          isActive: true,
+          createdAt: true,
+          farmhouseAssignments: {
+            where: { isActive: true },
+            select: { farmhouse: { select: { id: true, name: true, slug: true } } },
+          },
+        },
+      }),
+      prisma.user.count({ where }),
+    ]);
+
+    return {
+      data: items.map((u) => ({
+        ...u,
+        farmhouses: u.farmhouseAssignments.map((a) => a.farmhouse),
+        farmhouseAssignments: undefined,
+      })),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
+  }
+
   static async createAdminUser(
     input: CreateAdminUserInput,
     auth: AuthContext,

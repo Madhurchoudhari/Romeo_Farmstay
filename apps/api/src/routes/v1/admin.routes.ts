@@ -6,13 +6,16 @@ import {
   adminCancelBookingSchema,
   adminRejectBookingSchema,
   calendarRangeQuerySchema,
+  createCouponSchema,
   createDateBlockSchema,
   createPriceRuleSchema,
   initiateRefundSchema,
   listBookingsQuerySchema,
+  listCouponsQuerySchema,
   offlinePaymentSchema,
   registerDeviceTokenSchema,
   unregisterDeviceTokenSchema,
+  updateCouponSchema,
   updateFarmhouseBookingSettingsSchema,
   updateOwnFarmhouseSchema,
   updatePriceRuleSchema,
@@ -21,30 +24,41 @@ import {
   type AdminCancelBookingInput,
   type AdminRejectBookingInput,
   type CalendarRangeQuery,
+  type CreateCouponInput,
   type CreateDateBlockInput,
   type CreatePriceRuleInput,
   type InitiateRefundInput,
   type ListBookingsQuery,
+  type ListCouponsQuery,
   type OfflinePaymentInput,
   type RegisterDeviceTokenInput,
   type UnregisterDeviceTokenInput,
+  type UpdateCouponInput,
   type UpdateFarmhouseBookingSettingsInput,
   type UpdateOwnFarmhouseInput,
   type UpdatePriceRuleInput,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  adminReportQuerySchema,
+  AdminInsightsService,
+  adminTransactionsQuerySchema,
+} from '../../services/adminInsights.service.js';
 import { AdminDashboardService } from '../../services/adminDashboard.service.js';
 import { BookingService } from '../../services/booking.service.js';
 import { BookingLifecycleService } from '../../services/bookingLifecycle.service.js';
 import { CalendarAdminService } from '../../services/calendarAdmin.service.js';
+import { CouponService } from '../../services/coupon.service.js';
 import { DeviceTokenService } from '../../services/deviceToken.service.js';
 import { FarmhouseService } from '../../services/farmhouse.service.js';
 import { RefundService } from '../../services/refund.service.js';
+import { TenantScopeService } from '../../services/tenantAccess.service.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
 const ruleParamSchema = z.object({ id: uuidSchema, ruleId: uuidSchema });
 const blockParamSchema = z.object({ id: uuidSchema, blockId: uuidSchema });
+const couponParamSchema = z.object({ id: uuidSchema, couponId: uuidSchema });
 
 export const adminRouter = Router();
 
@@ -320,6 +334,162 @@ adminRouter.patch(
         req.correlationId
       );
       res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/farmhouses/:id/coupons',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(idParamSchema, 'params'),
+  validate(listCouponsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const { id } = req.validatedParams as { id: string };
+      TenantScopeService.assertFarmhouseAccess(auth, id);
+      const result = await CouponService.listCoupons(req.validatedQuery as ListCouponsQuery, {
+        farmhouseId: id,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/farmhouses/:id/coupons',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(idParamSchema, 'params'),
+  validate(createCouponSchema),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const { id } = req.validatedParams as { id: string };
+      TenantScopeService.assertFarmhouseAccess(auth, id);
+      const created = await CouponService.createCoupon(
+        req.validatedBody as CreateCouponInput,
+        id,
+        auth,
+        req.correlationId
+      );
+      res.status(201).json({ data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.patch(
+  '/farmhouses/:id/coupons/:couponId',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(couponParamSchema, 'params'),
+  validate(updateCouponSchema),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const { id, couponId } = req.validatedParams as { id: string; couponId: string };
+      TenantScopeService.assertFarmhouseAccess(auth, id);
+      const updated = await CouponService.updateCoupon(
+        couponId,
+        req.validatedBody as UpdateCouponInput,
+        auth,
+        req.correlationId,
+        id
+      );
+      res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.delete(
+  '/farmhouses/:id/coupons/:couponId',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(couponParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const auth = getAuth(req);
+      const { id, couponId } = req.validatedParams as { id: string; couponId: string };
+      TenantScopeService.assertFarmhouseAccess(auth, id);
+      await CouponService.deleteCoupon(couponId, auth, req.correlationId, id);
+      res.status(200).json({ data: { deleted: true } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/customers',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_FARMHOUSE),
+  validate(z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    search: z.string().trim().max(100).optional(),
+  }), 'query'),
+  async (req, res, next) => {
+    try {
+      const q = req.validatedQuery as { page: number; limit: number; search?: string };
+      const result = await AdminInsightsService.listCustomers(getAuth(req), {
+        page: q.page,
+        limit: q.limit,
+        search: q.search,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/payments',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_FARMHOUSE),
+  validate(adminTransactionsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await AdminInsightsService.listPayments(
+        getAuth(req),
+        req.validatedQuery as z.infer<typeof adminTransactionsQuerySchema>
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/reports/summary',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_FARMHOUSE),
+  validate(adminReportQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const summary = await AdminInsightsService.getReportsSummary(
+        getAuth(req),
+        req.validatedQuery as z.infer<typeof adminReportQuerySchema>
+      );
+      res.status(200).json({ data: summary });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/coupons/:couponId/usage',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(z.object({ couponId: uuidSchema }), 'params'),
+  async (req, res, next) => {
+    try {
+      const { couponId } = req.validatedParams as { couponId: string };
+      const usage = await CouponService.getCouponUsage(couponId, getAuth(req));
+      res.status(200).json({ data: usage });
     } catch (err) {
       next(err);
     }

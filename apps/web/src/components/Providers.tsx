@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { HeroRevealProvider } from '@/components/home/HeroRevealContext';
 
 interface ToastItem {
   id: string;
@@ -46,9 +47,10 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastContext.Provider value={{ showSuccess, showError }}>
-        {children}
-        <div aria-live="polite" className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2">
+      <HeroRevealProvider>
+        <ToastContext.Provider value={{ showSuccess, showError }}>
+          {children}
+          <div aria-live="polite" className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2">
           {toasts.map((t) => (
             <div
               key={t.id}
@@ -77,6 +79,7 @@ export function Providers({ children }: { children: ReactNode }) {
           ))}
         </div>
       </ToastContext.Provider>
+      </HeroRevealProvider>
     </QueryClientProvider>
   );
 }

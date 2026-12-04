@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  publicFarmhouseSlugSchema,
   publicQuoteQuerySchema,
   publicSearchQuerySchema,
   uuidSchema,
@@ -10,8 +11,10 @@ import {
 import { createRateLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import { AvailabilityService } from '../../services/availability.service.js';
+import { FarmhouseService } from '../../services/farmhouse.service.js';
 import { PricingService } from '../../services/pricing.service.js';
 import { SearchService } from '../../services/search.service.js';
+import { notFound } from '../../lib/errors.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
 
@@ -34,6 +37,23 @@ publicRouter.get(
         req.validatedQuery as PublicSearchQuery
       );
       res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+publicRouter.get(
+  '/farmhouses/:slug',
+  validate(publicFarmhouseSlugSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { slug } = req.validatedParams as { slug: string };
+      const detail = await FarmhouseService.getPublicFarmhouseBySlug(slug);
+      if (!detail) {
+        throw notFound('Farmhouse not found');
+      }
+      res.status(200).json({ data: detail });
     } catch (err) {
       next(err);
     }

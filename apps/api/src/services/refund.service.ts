@@ -246,6 +246,11 @@ export class RefundService {
         tx
       );
 
+      const refundPayload = {
+        referenceCode: refund.booking.referenceCode,
+        status: 'PROCESSED',
+        amountPaise,
+      };
       if (refund.booking.customerPhone) {
         await NotificationService.enqueue(
           {
@@ -254,11 +259,20 @@ export class RefundService {
             channel: NotificationChannel.SMS,
             template: NotificationTemplate.REFUND_UPDATE,
             recipientAddress: refund.booking.customerPhone,
-            payload: {
-              referenceCode: refund.booking.referenceCode,
-              status: 'PROCESSED',
-              amountPaise,
-            },
+            payload: refundPayload,
+          },
+          tx
+        );
+      }
+      if (refund.booking.customerEmail) {
+        await NotificationService.enqueue(
+          {
+            bookingId: refund.bookingId,
+            recipientUserId: refund.booking.customerId,
+            channel: NotificationChannel.EMAIL,
+            template: NotificationTemplate.REFUND_UPDATE,
+            recipientAddress: refund.booking.customerEmail,
+            payload: refundPayload,
           },
           tx
         );

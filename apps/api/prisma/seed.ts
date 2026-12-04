@@ -26,6 +26,7 @@ const ROLE_PERMISSION_MAP: Record<RoleName, PermissionKey[]> = {
     PermissionKey.MEDIA_VIEW_PRIVATE_OWN_FARMHOUSE,
     PermissionKey.CALENDAR_MANAGE_OWN,
     PermissionKey.PRICING_MANAGE_OWN,
+    PermissionKey.COUPON_MANAGE,
     PermissionKey.BOOKING_SETTINGS_MANAGE_OWN,
     PermissionKey.BOOKING_APPROVE_REJECT_OWN,
     PermissionKey.BOOKING_CANCEL_OWN_FARMHOUSE,

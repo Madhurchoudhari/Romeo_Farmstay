@@ -99,6 +99,12 @@ export class BookingLifecycleService {
         },
       });
 
+      const approvedPayload = {
+        referenceCode: booking.referenceCode,
+        razorpayOrderId: gwOrder.id,
+        amountDueNow: booking.amountDueNow,
+        expiresAt: expiresAt.toISOString(),
+      };
       if (booking.customerPhone) {
         await NotificationService.enqueue(
           {
@@ -107,12 +113,20 @@ export class BookingLifecycleService {
             channel: NotificationChannel.SMS,
             template: NotificationTemplate.REQUEST_APPROVED,
             recipientAddress: booking.customerPhone,
-            payload: {
-              referenceCode: booking.referenceCode,
-              razorpayOrderId: gwOrder.id,
-              amountDueNow: booking.amountDueNow,
-              expiresAt: expiresAt.toISOString(),
-            },
+            payload: approvedPayload,
+          },
+          tx
+        );
+      }
+      if (booking.customerEmail) {
+        await NotificationService.enqueue(
+          {
+            bookingId: booking.id,
+            recipientUserId: booking.customerId,
+            channel: NotificationChannel.EMAIL,
+            template: NotificationTemplate.REQUEST_APPROVED,
+            recipientAddress: booking.customerEmail,
+            payload: approvedPayload,
           },
           tx
         );
@@ -181,6 +195,7 @@ export class BookingLifecycleService {
         );
       }
 
+      const rejectedPayload = { referenceCode: booking.referenceCode, reason: input.reason };
       if (booking.customerPhone) {
         await NotificationService.enqueue(
           {
@@ -189,7 +204,20 @@ export class BookingLifecycleService {
             channel: NotificationChannel.SMS,
             template: NotificationTemplate.REQUEST_REJECTED,
             recipientAddress: booking.customerPhone,
-            payload: { referenceCode: booking.referenceCode, reason: input.reason },
+            payload: rejectedPayload,
+          },
+          tx
+        );
+      }
+      if (booking.customerEmail) {
+        await NotificationService.enqueue(
+          {
+            bookingId: booking.id,
+            recipientUserId: booking.customerId,
+            channel: NotificationChannel.EMAIL,
+            template: NotificationTemplate.REQUEST_REJECTED,
+            recipientAddress: booking.customerEmail,
+            payload: rejectedPayload,
           },
           tx
         );
@@ -321,6 +349,11 @@ export class BookingLifecycleService {
         );
       }
 
+      const cancelledPayload = {
+        referenceCode: booking.referenceCode,
+        feePaise,
+        refundablePaise,
+      };
       if (booking.customerPhone) {
         await NotificationService.enqueue(
           {
@@ -329,11 +362,20 @@ export class BookingLifecycleService {
             channel: NotificationChannel.SMS,
             template: NotificationTemplate.BOOKING_CANCELLED,
             recipientAddress: booking.customerPhone,
-            payload: {
-              referenceCode: booking.referenceCode,
-              feePaise,
-              refundablePaise,
-            },
+            payload: cancelledPayload,
+          },
+          tx
+        );
+      }
+      if (booking.customerEmail) {
+        await NotificationService.enqueue(
+          {
+            bookingId: booking.id,
+            recipientUserId: booking.customerId,
+            channel: NotificationChannel.EMAIL,
+            template: NotificationTemplate.BOOKING_CANCELLED,
+            recipientAddress: booking.customerEmail,
+            payload: cancelledPayload,
           },
           tx
         );

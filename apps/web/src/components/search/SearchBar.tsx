@@ -80,7 +80,7 @@ export function SearchBar({
       noValidate
       onSubmit={handleSubmit}
       aria-label="Search farmhouses"
-      className="rounded-lg border border-border bg-surface p-4 shadow-md"
+      className="rounded-xl border border-border bg-surface p-4 shadow-md"
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="lg:col-span-1">
@@ -88,7 +88,7 @@ export function SearchBar({
             htmlFor="search-location"
             className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-muted"
           >
-            <MapPin className="h-3.5 w-3.5 text-terracotta" />
+            <MapPin className="h-3.5 w-3.5 text-primary" />
             Location
           </label>
           <input
@@ -97,7 +97,7 @@ export function SearchBar({
             placeholder="Lonavala, Karjat..."
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            className="w-full rounded-md border border-border bg-cream/40 px-3 py-2.5 text-sm text-ink"
+            className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
           />
         </div>
 
@@ -106,7 +106,7 @@ export function SearchBar({
             htmlFor="search-checkin"
             className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-muted"
           >
-            <Calendar className="h-3.5 w-3.5 text-terracotta" />
+            <Calendar className="h-3.5 w-3.5 text-primary" />
             Check-in
           </label>
           <input
@@ -122,7 +122,7 @@ export function SearchBar({
                 setCheckOut(addDaysIso(nextIn, Math.max(1, minNightsHint)));
               }
             }}
-            className="w-full rounded-md border border-border bg-cream/40 px-3 py-2.5 text-sm text-ink"
+            className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
           />
         </div>
 
@@ -131,7 +131,7 @@ export function SearchBar({
             htmlFor="search-checkout"
             className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-muted"
           >
-            <Calendar className="h-3.5 w-3.5 text-terracotta" />
+            <Calendar className="h-3.5 w-3.5 text-primary" />
             Check-out
           </label>
           <input
@@ -141,7 +141,7 @@ export function SearchBar({
             max={maxDate}
             value={checkOut}
             onChange={(e) => setCheckOut(e.target.value)}
-            className="w-full rounded-md border border-border bg-cream/40 px-3 py-2.5 text-sm text-ink"
+            className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
           />
         </div>
 
@@ -150,7 +150,7 @@ export function SearchBar({
             htmlFor="search-guests"
             className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-muted"
           >
-            <Users className="h-3.5 w-3.5 text-terracotta" />
+            <Users className="h-3.5 w-3.5 text-primary" />
             Guests
           </label>
           <input
@@ -160,14 +160,14 @@ export function SearchBar({
             max={50}
             value={guests}
             onChange={(e) => setGuests(Math.max(1, Number(e.target.value) || 1))}
-            className="w-full rounded-md border border-border bg-cream/40 px-3 py-2.5 text-sm text-ink"
+            className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
           />
         </div>
 
         <div className="flex items-end">
           <button
             type="submit"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-all duration-250 hover:-translate-y-0.5 hover:bg-primary-hover hover:shadow-md"
           >
             <Search className="h-4 w-4" />
             Search

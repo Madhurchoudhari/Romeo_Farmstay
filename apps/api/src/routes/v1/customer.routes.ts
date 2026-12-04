@@ -5,10 +5,14 @@ import {
   cancelBookingSchema,
   checkoutSchema,
   createHoldV2Schema,
+  listCustomerBookingsQuerySchema,
+  updateCustomerProfileSchema,
   uuidSchema,
   type CancelBookingInput,
   type CheckoutInput,
   type CreateHoldV2Input,
+  type ListCustomerBookingsQuery,
+  type UpdateCustomerProfileInput,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rateLimit.js';
@@ -16,6 +20,7 @@ import { validate } from '../../middleware/validate.js';
 import { BookingService } from '../../services/booking.service.js';
 import { BookingLifecycleService } from '../../services/bookingLifecycle.service.js';
 import { CheckoutService } from '../../services/checkout.service.js';
+import { CustomerService } from '../../services/customer.service.js';
 import { HoldService } from '../../services/hold.service.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
@@ -39,6 +44,53 @@ const customerCheckoutRateLimit = createRateLimiter({
 export const customerRouter = Router();
 
 customerRouter.use(authenticate);
+
+customerRouter.get(
+  '/bookings',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  validate(listCustomerBookingsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await BookingService.listCustomerBookings(
+        req.validatedQuery as ListCustomerBookingsQuery,
+        getAuth(req)
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+customerRouter.get(
+  '/profile',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  async (req, res, next) => {
+    try {
+      const profile = await CustomerService.getProfile(getAuth(req));
+      res.status(200).json({ data: profile });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+customerRouter.patch(
+  '/profile',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_CUSTOMER),
+  validate(updateCustomerProfileSchema),
+  async (req, res, next) => {
+    try {
+      const profile = await CustomerService.updateProfile(
+        req.validatedBody as UpdateCustomerProfileInput,
+        getAuth(req)
+      );
+      res.status(200).json({ data: profile });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 customerRouter.get(
   '/bookings/:id',

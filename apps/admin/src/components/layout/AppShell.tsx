@@ -1,14 +1,20 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   Building2,
   CalendarDays,
   ClipboardList,
+  CreditCard,
   Home,
   IndianRupee,
+  LayoutDashboard,
   LogOut,
   Menu,
+  ScrollText,
+  Settings2,
   ShieldCheck,
+  Ticket,
   Users,
   X,
 } from 'lucide-react';
@@ -43,13 +49,24 @@ export function AppShell({ children }: { children: ReactNode }) {
       { to: '/admin/bookings', label: 'Bookings', icon: <ClipboardList className="h-4 w-4" /> },
       { to: '/admin/calendar', label: 'Calendar & Blocks', icon: <CalendarDays className="h-4 w-4" /> },
       { to: '/admin/pricing', label: 'Pricing & Quote', icon: <IndianRupee className="h-4 w-4" /> },
+      { to: '/admin/coupons', label: 'Coupons', icon: <Ticket className="h-4 w-4" /> },
+      { to: '/admin/customers', label: 'Customers', icon: <Users className="h-4 w-4" /> },
+      { to: '/admin/payments', label: 'Payments', icon: <CreditCard className="h-4 w-4" /> },
+      { to: '/admin/reports', label: 'Reports', icon: <BarChart3 className="h-4 w-4" /> },
       { to: '/admin/farmhouse', label: 'My Farmhouse', icon: <Home className="h-4 w-4" /> }
     );
   }
   if (isSuperAdmin) {
     navItems.push(
+      { to: '/superadmin/dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
+      { to: '/superadmin/bookings', label: 'Bookings', icon: <ClipboardList className="h-4 w-4" /> },
       { to: '/superadmin/farmhouses', label: 'Farmhouses', icon: <Building2 className="h-4 w-4" /> },
-      { to: '/superadmin/admins', label: 'Admin Users & Refunds', icon: <Users className="h-4 w-4" /> }
+      { to: '/superadmin/admins', label: 'Admin Users & Refunds', icon: <Users className="h-4 w-4" /> },
+      { to: '/superadmin/coupons', label: 'Coupons', icon: <Ticket className="h-4 w-4" /> },
+      { to: '/superadmin/customers', label: 'Customers', icon: <Users className="h-4 w-4" /> },
+      { to: '/superadmin/transactions', label: 'Transactions', icon: <CreditCard className="h-4 w-4" /> },
+      { to: '/superadmin/audit-logs', label: 'Audit Logs', icon: <ScrollText className="h-4 w-4" /> },
+      { to: '/superadmin/settings', label: 'Settings', icon: <Settings2 className="h-4 w-4" /> }
     );
   }
 

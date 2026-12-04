@@ -15,6 +15,8 @@ import type {
   PaginatedResult,
   PaymentState,
   QuoteBreakdown,
+  CreateCouponInput,
+  UpdateCouponInput,
   RoleName,
   UpdateAdminStatusInput,
   UpdateFarmhouseBookingSettingsInput,
@@ -141,6 +143,122 @@ export interface PriceRuleRecord {
   minNights: number | null;
   priority: number;
   isActive: boolean;
+}
+
+export interface CouponRecord {
+  id: string;
+  code: string;
+  farmhouseId: string | null;
+  discountType: 'PERCENTAGE' | 'FIXED';
+  discountValue: number;
+  maxDiscountPaise: number | null;
+  minBookingPaise: number | null;
+  usageLimit: number | null;
+  usedCount: number;
+  validFrom: string | null;
+  validUntil: string | null;
+  isActive: boolean;
+  createdAt: string;
+  farmhouse?: { id: string; name: string; slug: string } | null;
+}
+
+export interface CouponUsage {
+  couponId: string;
+  code: string;
+  usedCount: number;
+  usageLimit: number | null;
+  bookingsWithCoupon: number;
+  bookingValuePaise: number;
+}
+
+export interface SuperAdminDashboard {
+  farmhouses: { total: number; active: number; published: number };
+  bookings: {
+    total: number;
+    byState: Record<string, number>;
+    upcomingArrivalsNext30Days: number;
+    confirmedArrivalsNext30Days: number;
+  };
+  revenuePaise: number;
+  pending: { bookingRequests: number; refunds: number };
+  recentBookings: BookingListItem[];
+}
+
+export interface PlatformCustomer {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+  createdAt: string;
+  customerProfile: { city: string | null; isBlocked: boolean } | null;
+  bookingCount?: number;
+  _count?: { bookings: number };
+}
+
+export interface TransactionRecord {
+  id: string;
+  bookingId: string | null;
+  gatewayPaymentId: string;
+  amountPaise: number;
+  currency: string;
+  method: string | null;
+  status: PaymentState;
+  isOffline: boolean;
+  createdAt: string;
+  booking: {
+    id: string;
+    referenceCode: string;
+    farmhouse: { id: string; name: string; slug: string };
+  } | null;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  actorId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  actor: { id: string; fullName: string; email: string | null } | null;
+}
+
+export interface GlobalSetting {
+  id: string;
+  key: string;
+  value: unknown;
+  description: string | null;
+  updatedAt: string;
+}
+
+export interface AdminCustomer {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+  createdAt: string;
+  customerProfile: { city: string | null; isBlocked: boolean } | null;
+  bookingCount: number;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+  createdAt: string;
+  farmhouses: Array<{ id: string; name: string; slug: string }>;
+}
+
+export interface AdminReportsSummary {
+  farmhouses: Array<{ id: string; name: string; slug: string }>;
+  bookingsByState: Record<string, number>;
+  totalBookings: number;
+  revenuePaise: number;
+  period: { from: string | null; to: string | null };
 }
 
 export interface FarmhouseBookingSettings {
@@ -392,6 +510,148 @@ export const api = {
     );
   },
 
+  // Coupons (Farmhouse Admin)
+  listCoupons(farmhouseId: string) {
+    return requestJson<PaginatedResult<CouponRecord>>(
+      `/admin/farmhouses/${farmhouseId}/coupons?limit=100`
+    );
+  },
+  createCoupon(farmhouseId: string, input: CreateCouponInput) {
+    return requestJson<{ data: CouponRecord }>(`/admin/farmhouses/${farmhouseId}/coupons`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  updateCoupon(farmhouseId: string, couponId: string, input: UpdateCouponInput) {
+    return requestJson<{ data: CouponRecord }>(
+      `/admin/farmhouses/${farmhouseId}/coupons/${couponId}`,
+      { method: 'PATCH', body: JSON.stringify(input) }
+    );
+  },
+  deleteCoupon(farmhouseId: string, couponId: string) {
+    return requestJson<{ data: { deleted: boolean } }>(
+      `/admin/farmhouses/${farmhouseId}/coupons/${couponId}`,
+      { method: 'DELETE' }
+    );
+  },
+  getCouponUsage(couponId: string) {
+    return requestJson<{ data: CouponUsage }>(`/admin/coupons/${couponId}/usage`);
+  },
+
+  // Coupons (Super Admin)
+  listAllCoupons(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<CouponRecord>>(
+      `/superadmin/coupons${suffix ? `?${suffix}` : '?limit=100'}`
+    );
+  },
+  createGlobalCoupon(input: CreateCouponInput) {
+    return requestJson<{ data: CouponRecord }>('/superadmin/coupons', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  updateGlobalCoupon(couponId: string, input: UpdateCouponInput) {
+    return requestJson<{ data: CouponRecord }>(`/superadmin/coupons/${couponId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  deleteGlobalCoupon(couponId: string) {
+    return requestJson<{ data: { deleted: boolean } }>(`/superadmin/coupons/${couponId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // Farmhouse Admin insights
+  listAdminCustomers(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<AdminCustomer>>(
+      `/admin/customers${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  listAdminPayments(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<TransactionRecord>>(
+      `/admin/payments${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  getAdminReportsSummary(params: Record<string, string | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) qs.set(k, v);
+    });
+    const suffix = qs.toString();
+    return requestJson<{ data: AdminReportsSummary }>(
+      `/admin/reports/summary${suffix ? `?${suffix}` : ''}`
+    );
+  },
+
+  // Super Admin platform
+  getSuperAdminDashboard() {
+    return requestJson<{ data: SuperAdminDashboard }>('/superadmin/dashboard');
+  },
+  listSuperAdminBookings(params: Record<string, string | number | undefined>) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    return requestJson<PaginatedResult<BookingListItem>>(
+      `/superadmin/bookings?${qs.toString()}`
+    );
+  },
+  listSuperAdminCustomers(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<PlatformCustomer>>(
+      `/superadmin/customers${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  listSuperAdminTransactions(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<TransactionRecord>>(
+      `/superadmin/transactions${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  listAuditLogs(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<AuditLogRecord>>(
+      `/superadmin/audit-logs${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  listGlobalSettings() {
+    return requestJson<{ data: GlobalSetting[] }>('/superadmin/settings');
+  },
+  updateGlobalSetting(key: string, value: unknown) {
+    return requestJson<{ data: GlobalSetting }>('/superadmin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ key, value }),
+    });
+  },
+
   // Super Admin
   listAllFarmhouses(params: Record<string, string | number | undefined>) {
     const qs = new URLSearchParams();
@@ -418,6 +678,16 @@ export const api = {
     return requestJson<{ data: FarmhouseRecord }>(`/superadmin/farmhouses/${id}/deactivate`, {
       method: 'POST',
     });
+  },
+  listSuperAdminAdmins(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<AdminUserRecord>>(
+      `/superadmin/admins${suffix ? `?${suffix}` : ''}`
+    );
   },
   createAdminUser(input: CreateAdminUserInput) {
     return requestJson<{

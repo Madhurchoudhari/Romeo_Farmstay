@@ -4,27 +4,45 @@ import {
   PermissionKey,
   assignAdminFarmhousesSchema,
   createAdminUserSchema,
+  createCouponSchema,
   createFarmhouseSchema,
   initiateRefundSchema,
+  listBookingsQuerySchema,
+  listCouponsQuerySchema,
   listFarmhousesQuerySchema,
   updateAdminStatusSchema,
+  updateCouponSchema,
   updateFarmhouseSchema,
   uuidSchema,
   type AssignAdminFarmhousesInput,
   type CreateAdminUserInput,
+  type CreateCouponInput,
   type CreateFarmhouseInput,
   type InitiateRefundInput,
+  type ListBookingsQuery,
+  type ListCouponsQuery,
   type ListFarmhousesQuery,
   type UpdateAdminStatusInput,
+  type UpdateCouponInput,
   type UpdateFarmhouseInput,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { AdminManagementService } from '../../services/adminManagement.service.js';
+import { BookingService } from '../../services/booking.service.js';
+import { CouponService } from '../../services/coupon.service.js';
+import {
+  auditLogsQuerySchema,
+  PlatformAdminService,
+  superadminCustomersQuerySchema,
+  transactionsQuerySchema,
+  updateSettingSchema,
+} from '../../services/platformAdmin.service.js';
 import { FarmhouseService } from '../../services/farmhouse.service.js';
 import { RefundService } from '../../services/refund.service.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
+const couponIdParamSchema = z.object({ id: uuidSchema });
 
 export const superadminRouter = Router();
 
@@ -104,6 +122,28 @@ superadminRouter.post(
   }
 );
 
+superadminRouter.get(
+  '/admins',
+  requirePermission(PermissionKey.ADMIN_CREATE),
+  validate(
+    z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+      search: z.string().trim().max(100).optional(),
+    }),
+    'query'
+  ),
+  async (req, res, next) => {
+    try {
+      const q = req.validatedQuery as { page: number; limit: number; search?: string };
+      const result = await AdminManagementService.listAdminUsers(q);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 superadminRouter.post(
   '/admins',
   requirePermission(PermissionKey.ADMIN_CREATE),
@@ -154,6 +194,187 @@ superadminRouter.patch(
       const updated = await AdminManagementService.updateAdminStatus(
         id,
         req.validatedBody as UpdateAdminStatusInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/coupons',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(listCouponsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await CouponService.listCoupons(req.validatedQuery as ListCouponsQuery, {
+        all: true,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.post(
+  '/coupons',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(createCouponSchema),
+  async (req, res, next) => {
+    try {
+      const body = req.validatedBody as CreateCouponInput;
+      const created = await CouponService.createCoupon(
+        body,
+        body.farmhouseId ?? null,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(201).json({ data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.patch(
+  '/coupons/:id',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(couponIdParamSchema, 'params'),
+  validate(updateCouponSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const updated = await CouponService.updateCoupon(
+        id,
+        req.validatedBody as UpdateCouponInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.delete(
+  '/coupons/:id',
+  requirePermission(PermissionKey.COUPON_MANAGE),
+  validate(couponIdParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      await CouponService.deleteCoupon(id, getAuth(req), req.correlationId);
+      res.status(200).json({ data: { deleted: true } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/dashboard',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  async (_req, res, next) => {
+    try {
+      const dashboard = await PlatformAdminService.getDashboard();
+      res.status(200).json({ data: dashboard });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/bookings',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  validate(listBookingsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await BookingService.listAdminBookings(
+        req.validatedQuery as ListBookingsQuery,
+        getAuth(req)
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/customers',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  validate(superadminCustomersQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await PlatformAdminService.listCustomers(
+        req.validatedQuery as z.infer<typeof superadminCustomersQuerySchema>
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/transactions',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  validate(transactionsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await PlatformAdminService.listTransactions(
+        req.validatedQuery as z.infer<typeof transactionsQuerySchema>
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/audit-logs',
+  requirePermission(PermissionKey.SETTINGS_MANAGE),
+  validate(auditLogsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await PlatformAdminService.listAuditLogs(
+        req.validatedQuery as z.infer<typeof auditLogsQuerySchema>
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/settings',
+  requirePermission(PermissionKey.SETTINGS_MANAGE),
+  async (_req, res, next) => {
+    try {
+      const settings = await PlatformAdminService.listGlobalSettings();
+      res.status(200).json({ data: settings });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.put(
+  '/settings',
+  requirePermission(PermissionKey.SETTINGS_MANAGE),
+  validate(updateSettingSchema),
+  async (req, res, next) => {
+    try {
+      const updated = await PlatformAdminService.updateGlobalSetting(
+        req.validatedBody as z.infer<typeof updateSettingSchema>,
         getAuth(req),
         req.correlationId
       );

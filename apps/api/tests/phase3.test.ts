@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   BookingMode,
   BookingState,
+  NotificationChannel,
   NotificationStatus,
   PaymentState,
   PriceRuleType,
@@ -347,10 +348,17 @@ describe('Romeo Farmstay - Phase 3 Checkout, OTP, Payments, Refunds & Lifecycle'
         return Promise.reject(new Error('SMS provider down'));
       },
     });
-    const batchRes = await NotificationService.processOutboxBatch();
+    const batchRes = await NotificationService.processOutboxBatch(200);
     expect(batchRes.failed).toBeGreaterThanOrEqual(1);
-    const outboxRow = await prisma.notificationOutbox.findFirst({ where: { bookingId } });
-    expect(outboxRow?.status).toBe(NotificationStatus.FAILED);
+    const outboxRows = await prisma.notificationOutbox.findMany({
+      where: { bookingId },
+      select: { channel: true, status: true },
+    });
+    expect(
+      outboxRows.some(
+        (r) => r.channel === NotificationChannel.SMS && r.status === NotificationStatus.FAILED
+      )
+    ).toBe(true);
     resetNotificationAdapter();
   });
 

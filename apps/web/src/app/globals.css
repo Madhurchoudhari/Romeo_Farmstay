@@ -3,26 +3,30 @@
 @tailwind utilities;
 
 :root {
-  /* Brand Palette (change in this single file) */
-  --color-primary: #1F4D3A;
-  --color-primary-hover: #173B2C;
+  /* Nature-Inspired Hospitality Palette (Zero Orange) */
+  --color-primary: #234735;
+  --color-primary-hover: #1B3829;
   --color-primary-foreground: #FFFFFF;
 
-  --color-bg: #F6EFE2;
+  --color-sage: #8FAE91;
+  --color-sage-light: #EDF2E9;
+  --color-olive: #A5AD78;
+
+  --color-bg: #F7F6F0;
   --color-surface: #FFFFFF;
-  --color-accent: #D9774A;
-  --color-accent-hover: #C06237;
-  --color-gold: #E8B04A;
+  --color-accent: #8FAE91;
+  --color-accent-hover: #79997B;
+  --color-gold: #A5AD78;
 
-  --color-ink: #1B2420;
-  --color-ink-muted: #526059;
-  --color-border: #DFD6C5;
+  --color-ink: #26332B;
+  --color-ink-muted: #737D73;
+  --color-border: #DCE3D8;
 
-  --font-serif: var(--font-fraunces), Georgia, serif;
-  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-playfair), Georgia, serif;
+  --font-sans: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
 
-  --radius-sm: 0.375rem;
-  --radius-md: 0.75rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
   --radius-lg: 1.25rem;
 }
 
@@ -38,7 +42,67 @@
   }
 
   *:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-sage);
     outline-offset: 2px;
+  }
+}
+
+/* Smooth rotating gradient border for primary Book Now CTAs */
+@property --btn-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes bookNowBorderSpin {
+  to {
+    --btn-angle: 360deg;
+  }
+}
+
+.btn-book-now {
+  position: relative;
+  display: inline-flex;
+  border-radius: 9999px;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--btn-angle),
+    #234735 0deg,
+    #8FAE91 110deg,
+    #A5AD78 200deg,
+    #8FAE91 290deg,
+    #234735 360deg
+  );
+  animation: bookNowBorderSpin 4.5s linear infinite;
+  transition: transform 250ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 250ms ease;
+  box-shadow: 0 4px 14px rgba(35, 71, 53, 0.18);
+}
+
+.btn-book-now:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(35, 71, 53, 0.28);
+}
+
+.btn-book-now-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background-color: #234735;
+  color: #FFFFFF;
+  font-weight: 600;
+  transition: background-color 250ms ease;
+}
+
+.btn-book-now:hover .btn-book-now-inner {
+  background-color: #1B3829;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-book-now {
+    animation: none;
+  }
+  .btn-book-now:hover {
+    transform: none;
   }
 }

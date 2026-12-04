@@ -3,6 +3,7 @@ import type {
   CreateFarmhouseInput,
   ListFarmhousesQuery,
   PaginatedResult,
+  PublicFarmhouseDetail,
   UpdateFarmhouseInput,
   UpdateOwnFarmhouseInput,
 } from '@romeo/shared';
@@ -234,6 +235,91 @@ export class FarmhouseService {
 
       return updated;
     });
+  }
+
+  static async getPublicFarmhouseBySlug(slug: string): Promise<PublicFarmhouseDetail | null> {
+    const fh = await prisma.farmhouse.findFirst({
+      where: { slug, isActive: true, isPublished: true },
+      include: {
+        media: {
+          where: { isPrivate: false },
+          orderBy: { sortOrder: 'asc' },
+        },
+        amenities: {
+          include: { amenity: true },
+        },
+        policies: {
+          where: { isActive: true },
+          orderBy: { version: 'desc' },
+          take: 1,
+        },
+        priceRules: {
+          where: { isActive: true, ruleType: 'BASE' },
+          orderBy: { priority: 'desc' },
+          take: 1,
+          select: { amountPaise: true },
+        },
+      },
+    });
+
+    if (!fh) {
+      return null;
+    }
+
+    const policy = fh.policies[0] ?? null;
+    const baseNightly = fh.priceRules[0]?.amountPaise ?? null;
+
+    return {
+      id: fh.id,
+      name: fh.name,
+      slug: fh.slug,
+      description: fh.description,
+      city: fh.city,
+      state: fh.state,
+      addressLine1: fh.addressLine1,
+      pincode: fh.pincode,
+      latitude: fh.latitude !== null ? Number(fh.latitude) : null,
+      longitude: fh.longitude !== null ? Number(fh.longitude) : null,
+      contactPhone: fh.contactPhone,
+      timezone: fh.timezone,
+      bookingMode: fh.bookingMode,
+      maxGuests: fh.maxGuests,
+      baseGuests: fh.baseGuests,
+      bedrooms: fh.bedrooms,
+      bathrooms: fh.bathrooms,
+      checkInTime: fh.checkInTime,
+      checkOutTime: fh.checkOutTime,
+      minNights: fh.minNights,
+      maxNights: fh.maxNights,
+      bookingHorizonDays: fh.bookingHorizonDays,
+      allowExtraGuests: fh.allowExtraGuests,
+      extraGuestLimit: fh.extraGuestLimit,
+      extraGuestChargePaise: fh.extraGuestChargePaise,
+      starting_price_paise: baseNightly,
+      currency: 'INR',
+      media: fh.media.map((m) => ({
+        id: m.id,
+        url: m.url,
+        mediaType: m.mediaType,
+        caption: m.caption,
+        sortOrder: m.sortOrder,
+      })),
+      amenities: fh.amenities.map((a) => ({
+        id: a.amenity.id,
+        name: a.amenity.name,
+        slug: a.amenity.slug,
+        category: a.amenity.category,
+        icon: a.amenity.icon,
+      })),
+      policy: policy
+        ? {
+            version: policy.version,
+            cancellationRules:
+              (policy.cancellationRules as Record<string, unknown> | null) ?? null,
+            houseRules: policy.houseRules,
+          }
+        : null,
+    };
   }
 
   static async getMyFarmhouseMedia(farmhouseId: string, auth: AuthContext) {

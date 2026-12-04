@@ -223,6 +223,23 @@ export class StateMachineService {
         });
       }
 
+      // Redeem coupon usage exactly once, inside the booking row lock.
+      if (
+        nextBookingState === BookingState.CONFIRMED &&
+        current.bookingState !== BookingState.CONFIRMED
+      ) {
+        const snapshot = current.priceSnapshot as {
+          coupon?: { applied?: boolean; code?: string } | null;
+        } | null;
+        const couponCode = snapshot?.coupon?.applied ? snapshot.coupon.code : undefined;
+        if (couponCode) {
+          await tx.coupon.updateMany({
+            where: { code: couponCode },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+      }
+
       await recordAuditLog(
         {
           actorId: params.actorId ?? null,

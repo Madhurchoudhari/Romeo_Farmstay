@@ -1,35 +1,35 @@
 import type { Metadata } from 'next';
-import { Fraunces, Inter } from 'next/font/google';
+import { DM_Sans, Playfair_Display } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { Footer, Header } from '@/components/layout/SiteChrome';
 import { Providers } from '@/components/Providers';
 import './globals.css';
 
-const fraunces = Fraunces({
+const playfair = Playfair_Display({
   subsets: ['latin'],
-  variable: '--font-fraunces',
+  variable: '--font-playfair',
   display: 'swap',
 });
 
-const inter = Inter({
+const dmSans = DM_Sans({
   subsets: ['latin'],
-  variable: '--font-inter',
+  variable: '--font-dm-sans',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
   title: {
-    default: 'Romeo Farmstay — Private Farmhouses Across India',
+    default: 'Romeo Farmstay — Private Nature Retreats & Luxury Farmhouses',
     template: '%s | Romeo Farmstay',
   },
   description:
-    'Discover verified private farmhouses with live availability, transparent INR pricing, and instant or request-to-book reservations.',
+    'Discover curated private farmhouses surrounded by greenery. Live availability, transparent INR pricing, and peaceful weekend getaways.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
-      <body className="flex min-h-screen flex-col bg-cream text-ink antialiased">
+    <html lang="en" className={`${playfair.variable} ${dmSans.variable} scroll-smooth`}>
+      <body className="flex min-h-screen flex-col overflow-x-hidden bg-cream text-ink antialiased">
         <Providers>
           <Header />
           <main className="flex-1">{children}</main>

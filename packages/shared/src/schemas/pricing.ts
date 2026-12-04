@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { PriceRuleType } from '../enums.js';
-import { isoDateSchema, uuidSchema } from './common.js';
+import { DiscountType, PriceRuleType } from '../enums.js';
+import { isoDateSchema, paginationQuerySchema, uuidSchema } from './common.js';
 
 export const createPriceRuleSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -91,6 +91,47 @@ export interface QuoteBreakdown {
   amountDueLater: number;
 }
 
+export const couponCodeSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Coupon code may only contain letters, numbers, - and _');
+
+export const createCouponSchema = z.object({
+  code: couponCodeSchema,
+  farmhouseId: uuidSchema.optional().nullable(),
+  discountType: z.nativeEnum(DiscountType),
+  discountValue: z.number().int().min(1).max(10_000_000),
+  maxDiscountPaise: z.number().int().min(1).max(100_000_000).optional().nullable(),
+  minBookingPaise: z.number().int().min(1).max(100_000_000).optional().nullable(),
+  usageLimit: z.number().int().min(1).max(1_000_000).optional().nullable(),
+  validFrom: isoDateSchema.optional().nullable(),
+  validUntil: isoDateSchema.optional().nullable(),
+  isActive: z.boolean().default(true),
+});
+
+export const updateCouponSchema = createCouponSchema
+  .omit({ code: true, farmhouseId: true })
+  .partial()
+  .extend({
+    code: couponCodeSchema.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict();
+
+export const listCouponsQuerySchema = paginationQuerySchema.extend({
+  farmhouseId: uuidSchema.optional(),
+  isActive: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  search: z.string().trim().max(100).optional(),
+});
+
+export type CreateCouponInput = z.infer<typeof createCouponSchema>;
+export type UpdateCouponInput = z.infer<typeof updateCouponSchema>;
+export type ListCouponsQuery = z.infer<typeof listCouponsQuerySchema>;
 export type CreatePriceRuleInput = z.infer<typeof createPriceRuleSchema>;
 export type UpdatePriceRuleInput = z.infer<typeof updatePriceRuleSchema>;
 export type CreateDateBlockInput = z.infer<typeof createDateBlockSchema>;

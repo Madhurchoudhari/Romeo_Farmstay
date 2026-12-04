@@ -4,6 +4,7 @@ import {
   SETTING_KEYS,
   type CreateInventoryHoldInput,
   type ListBookingsQuery,
+  type ListCustomerBookingsQuery,
   type PaginatedResult,
 } from '@romeo/shared';
 import { env } from '../config/env.js';
@@ -31,6 +32,22 @@ export class BookingService {
       ...tenantFilter,
       ...(query.bookingState ? { bookingState: query.bookingState } : {}),
       ...(query.paymentState ? { paymentState: query.paymentState } : {}),
+      ...(query.search
+        ? {
+            OR: [
+              { referenceCode: { contains: query.search, mode: 'insensitive' } },
+              {
+                customer: {
+                  OR: [
+                    { fullName: { contains: query.search, mode: 'insensitive' } },
+                    { email: { contains: query.search, mode: 'insensitive' } },
+                    { phone: { contains: query.search } },
+                  ],
+                },
+              },
+            ],
+          }
+        : {}),
       ...(query.checkInFrom || query.checkInTo
         ? {
             checkIn: {
@@ -76,6 +93,36 @@ export class BookingService {
 
     TenantScopeService.assertFarmhouseAccess(auth, booking.farmhouseId);
     return booking;
+  }
+
+  static async listCustomerBookings(
+    query: ListCustomerBookingsQuery,
+    auth: AuthContext
+  ): Promise<PaginatedResult<unknown>> {
+    const { skip, take, page, limit } = buildPagination(query);
+
+    const where: Prisma.BookingWhereInput = {
+      customerId: auth.userId,
+      ...(query.bookingState ? { bookingState: query.bookingState } : {}),
+      ...(query.paymentState ? { paymentState: query.paymentState } : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.booking.findMany({
+        where,
+        skip,
+        take,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          farmhouse: {
+            select: { id: true, name: true, slug: true, city: true, state: true },
+          },
+        },
+      }),
+      prisma.booking.count({ where }),
+    ]);
+
+    return formatPaginatedResult(items, total, page, limit);
   }
 
   static async getCustomerBookingById(bookingId: string, auth: AuthContext) {

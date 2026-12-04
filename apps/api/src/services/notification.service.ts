@@ -2,6 +2,7 @@ import { NotificationChannel, NotificationStatus, type Prisma } from '@prisma/cl
 import type { NotificationTemplate } from '@romeo/shared';
 import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
+import { getEmailProvider, renderTemplatedEmail } from '../providers/email.js';
 import { getPushProvider } from '../providers/push.js';
 import { DeviceTokenService } from './deviceToken.service.js';
 
@@ -104,6 +105,17 @@ export class NotificationService {
               await DeviceTokenService.deactivateTokenByValue(t.token);
             }
           }
+        } else if (item.channel === NotificationChannel.EMAIL) {
+          const rendered = renderTemplatedEmail(
+            item.template as NotificationTemplate,
+            item.payload as Record<string, unknown>
+          );
+          await getEmailProvider().sendEmail({
+            to: item.recipientAddress,
+            subject: rendered.subject,
+            text: rendered.text,
+            html: rendered.html,
+          });
         } else {
           await activeAdapter.send(
             item.recipientAddress,
