@@ -6,10 +6,9 @@ import {
   PaymentState,
   PriceRuleType,
   PrismaClient,
-  RoleName,
   SettingScope,
 } from '@prisma/client';
-import { PermissionKey, RoundingRule, SETTING_KEYS } from '@romeo/shared';
+import { PermissionKey, RoleName, RoundingRule, SETTING_KEYS } from '@romeo/shared';
 import { hashPassword } from '../src/lib/password.js';
 
 dotenv.config();
@@ -33,6 +32,10 @@ const ROLE_PERMISSION_MAP: Record<RoleName, PermissionKey[]> = {
     PermissionKey.BOOKING_CHECKIN_OUT_OWN,
     PermissionKey.PAYMENT_OFFLINE_RECORD_OWN,
     PermissionKey.REFUND_REQUEST_OWN,
+    PermissionKey.STAFF_MANAGE,
+    PermissionKey.BOOKING_CREATE_MANUAL,
+    PermissionKey.PAYMENT_LINK_MANAGE,
+    PermissionKey.CHAT_USE,
   ],
   [RoleName.CUSTOMER]: [
     PermissionKey.BOOKING_VIEW_OWN_CUSTOMER,
@@ -50,11 +53,17 @@ async function seedRolesAndPermissions() {
   }
 
   for (const roleName of Object.values(RoleName)) {
-    const role = await prisma.role.upsert({
-      where: { name: roleName },
-      update: {},
-      create: { name: roleName, description: `${roleName} role` },
+    const existing = await prisma.role.findFirst({
+      where: { name: roleName, farmhouseId: null },
     });
+    const role = existing
+      ? await prisma.role.update({
+          where: { id: existing.id },
+          data: { description: `${roleName} role` },
+        })
+      : await prisma.role.create({
+          data: { name: roleName, description: `${roleName} role`, farmhouseId: null },
+        });
 
     const permKeys = ROLE_PERMISSION_MAP[roleName];
     const perms = await prisma.permission.findMany({
@@ -182,14 +191,14 @@ async function main() {
   await seedRolesAndPermissions();
   await seedGlobalSettings();
 
-  const superAdminRole = await prisma.role.findUniqueOrThrow({
-    where: { name: RoleName.SUPER_ADMIN },
+  const superAdminRole = await prisma.role.findFirstOrThrow({
+    where: { name: RoleName.SUPER_ADMIN, farmhouseId: null },
   });
-  const fhAdminRole = await prisma.role.findUniqueOrThrow({
-    where: { name: RoleName.FARMHOUSE_ADMIN },
+  const fhAdminRole = await prisma.role.findFirstOrThrow({
+    where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null },
   });
-  const customerRole = await prisma.role.findUniqueOrThrow({
-    where: { name: RoleName.CUSTOMER },
+  const customerRole = await prisma.role.findFirstOrThrow({
+    where: { name: RoleName.CUSTOMER, farmhouseId: null },
   });
 
   // 1. Locations
@@ -213,7 +222,7 @@ async function main() {
     create: {
       email: 'superadmin@romeofarmstay.local',
       passwordHash: superAdminHash,
-      fullName: 'Romeo Platform Super Admin',
+      fullName: 'Roamio Platform Super Admin',
       phone: '+919900000001',
       isActive: true,
       userRoles: { create: { roleId: superAdminRole.id } },

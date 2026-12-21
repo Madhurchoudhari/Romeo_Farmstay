@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { PaymentState } from '@romeo/shared';
+import { PaymentState, PermissionKey } from '@romeo/shared';
+import { useAuth } from '../../auth/AuthContext.js';
+import { PaymentLinksPanel } from '../../components/payment-links/PaymentLinksPanel.js';
 import { Button, Card, Select, Skeleton } from '../../components/ui/Primitives.js';
 import { api } from '../../lib/apiClient.js';
 import { formatDateInTimezone, formatInrFromPaise } from '../../lib/format.js';
 import { PAYMENT_STATE_MAP } from '../../lib/statusMaps.js';
 
 export function AdminPaymentsPage() {
+  const { assignedFarmhouses, activeFarmhouse, hasPermission } = useAuth();
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
 
@@ -58,9 +61,9 @@ export function AdminPaymentsPage() {
         ) : data.data.length === 0 ? (
           <p className="text-sm text-ink-muted">No transactions yet.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase text-ink-muted">
+              <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                 <tr>
                   <th className="py-2">Booking</th>
                   <th className="py-2">Gateway ID</th>
@@ -113,6 +116,13 @@ export function AdminPaymentsPage() {
           </div>
         )}
       </Card>
+
+      <PaymentLinksPanel
+        scope="admin"
+        farmhouses={assignedFarmhouses}
+        defaultFarmhouseId={activeFarmhouse?.id}
+        canManage={hasPermission(PermissionKey.PAYMENT_LINK_MANAGE)}
+      />
     </div>
   );
 }

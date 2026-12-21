@@ -5,6 +5,7 @@ import { ErrorCode } from '@romeo/shared';
 import { AppError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
 import { reportException } from '../lib/sentry.js';
+import { SupportService } from '../services/support.service.js';
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   const correlationId = req.correlationId ?? 'unknown';
@@ -75,6 +76,15 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     'Unhandled request error'
   );
   void reportException(err, { correlationId, route: req.originalUrl });
+  void SupportService.logError({
+    correlationId,
+    method: req.method,
+    path: req.originalUrl,
+    statusCode: 500,
+    message: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+    userId: req.auth?.userId,
+  });
 
   res.status(500).json({
     error: {

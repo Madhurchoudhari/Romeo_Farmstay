@@ -2,6 +2,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   AvailabilityStatus,
   UnavailableReason,
+  type FarmhouseCalendar,
+  type FarmhouseCalendarDayStatus,
   type NearbySuggestion,
 } from '@romeo/shared';
 import {
@@ -9,9 +11,17 @@ import {
   diffDaysIso,
   formatUtcDateIso,
   getLocalTodayIso,
+  toUtcDate,
 } from '../lib/date.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
+import {
+  blockInterval,
+  DayUseService,
+  intervalsOverlap,
+  slotUsageInterval,
+  stayInterval,
+} from './dayUse.service.js';
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -26,6 +36,8 @@ export interface FarmhouseAvailabilityInput {
   allowExtraGuests: boolean;
   extraGuestLimit: number;
   isActive: boolean;
+  checkInTime: string;
+  checkOutTime: string;
 }
 
 export interface AvailabilityCheckResult {
@@ -80,6 +92,8 @@ export class AvailabilityService {
         allowExtraGuests: true,
         extraGuestLimit: true,
         isActive: true,
+        checkInTime: true,
+        checkOutTime: true,
       },
     });
 
@@ -105,11 +119,13 @@ export class AvailabilityService {
       SELECT 'BOOKING' AS source FROM bookings
       WHERE farmhouse_id = ${farmhouseId}::uuid
         AND booking_state IN ('HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN')
+        AND booking_kind = 'OVERNIGHT'
         AND stay_range && daterange(${checkIn}::date, ${checkOut}::date, '[)')
       UNION ALL
       SELECT 'HOLD' AS source FROM inventory_holds
       WHERE farmhouse_id = ${farmhouseId}::uuid
         AND status = 'ACTIVE'
+        AND booking_kind = 'OVERNIGHT'
         AND expires_at > ${now}
         AND stay_range && daterange(${checkIn}::date, ${checkOut}::date, '[)')
       UNION ALL
@@ -129,6 +145,27 @@ export class AvailabilityService {
         nights,
         extraGuests,
         conflictingType: firstConflict.source,
+      };
+    }
+
+    // Day-use slot usages also occupy the property — an overnight stay must not
+    // overlap a booked slot's time window.
+    const slotConflict = await DayUseService.checkStayAgainstSlotUsages(
+      farmhouseId,
+      checkIn,
+      checkOut,
+      farmhouse.checkInTime,
+      farmhouse.checkOutTime,
+      db,
+      now
+    );
+    if (slotConflict) {
+      return {
+        available: false,
+        unavailableReason: UnavailableReason.BOOKED,
+        nights,
+        extraGuests,
+        conflictingType: 'BOOKING',
       };
     }
 
@@ -187,12 +224,14 @@ export class AvailabilityService {
       FROM bookings
       WHERE farmhouse_id = ANY(${farmhouseIds}::uuid[])
         AND booking_state IN ('HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN')
+        AND booking_kind = 'OVERNIGHT'
         AND stay_range && daterange(${windowStart}::date, ${windowEnd}::date, '[)')
       UNION ALL
       SELECT farmhouse_id, 'HOLD'::text AS source, check_in, check_out
       FROM inventory_holds
       WHERE farmhouse_id = ANY(${farmhouseIds}::uuid[])
         AND status = 'ACTIVE'
+        AND booking_kind = 'OVERNIGHT'
         AND expires_at > ${now}
         AND stay_range && daterange(${windowStart}::date, ${windowEnd}::date, '[)')
       UNION ALL
@@ -201,6 +240,25 @@ export class AvailabilityService {
       WHERE farmhouse_id = ANY(${farmhouseIds}::uuid[])
         AND stay_range && daterange(${windowStart}::date, ${windowEnd}::date, '[)')
     `;
+
+    // Day-use slot usages also occupy the property; fetch them with slot times
+    // so interval overlap can be computed per farmhouse.
+    const slotUsageRows = await prisma.slotUsage.findMany({
+      where: {
+        slot: { farmhouseId: { in: farmhouseIds } },
+        usageDate: {
+          gte: toUtcDate(addDaysIso(windowStart, -1)),
+          lt: toUtcDate(addDaysIso(windowEnd, 1)),
+        },
+        OR: [
+          { booking: { bookingState: { in: ['HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN'] } } },
+          { hold: { status: 'ACTIVE', expiresAt: { gt: now } } },
+        ],
+      },
+      include: {
+        slot: { select: { farmhouseId: true, startTime: true, endTime: true } },
+      },
+    });
 
     const intervalsByFarmhouse = new Map<
       string,
@@ -215,6 +273,18 @@ export class AvailabilityService {
         checkOut: formatUtcDateIso(row.check_out),
       });
       intervalsByFarmhouse.set(row.farmhouse_id, list);
+    }
+
+    const slotIntervalsByFarmhouse = new Map<string, Array<[number, number]>>();
+    for (const su of slotUsageRows) {
+      const iv = slotUsageInterval(
+        formatUtcDateIso(su.usageDate),
+        su.slot.startTime,
+        su.slot.endTime
+      );
+      const list = slotIntervalsByFarmhouse.get(su.slot.farmhouseId) ?? [];
+      list.push(iv);
+      slotIntervalsByFarmhouse.set(su.slot.farmhouseId, list);
     }
 
     for (const fh of farmhouses) {
@@ -236,7 +306,11 @@ export class AvailabilityService {
       }
 
       const conflict = intervals.find((iv) => iv.checkIn < checkOut && iv.checkOut > checkIn);
-      if (!conflict) {
+      const stayIv = stayInterval(checkIn, checkOut, fh.checkInTime, fh.checkOutTime);
+      const slotConflict = (slotIntervalsByFarmhouse.get(fh.id) ?? []).some((iv) =>
+        intervalsOverlap(stayIv, iv)
+      );
+      if (!conflict && !slotConflict) {
         result.set(fh.id, {
           status: AvailabilityStatus.AVAILABLE,
           reason: null,
@@ -246,7 +320,7 @@ export class AvailabilityService {
       }
 
       const reason =
-        conflict.source === 'BLOCK' ? UnavailableReason.BLOCKED : UnavailableReason.BOOKED;
+        conflict?.source === 'BLOCK' ? UnavailableReason.BLOCKED : UnavailableReason.BOOKED;
       const suggestion = this.findBestSuggestion(
         fh,
         intervals,
@@ -265,6 +339,162 @@ export class AvailabilityService {
     }
 
     return result;
+  }
+
+  /**
+   * Per-date availability calendar for the public farmhouse detail page.
+   * Returns one entry per night-date in [from, to] (inclusive), clamped to
+   * today..today+bookingHorizonDays in the farmhouse's local timezone.
+   */
+  static async getCalendar(
+    farmhouseId: string,
+    from?: string,
+    to?: string,
+    now: Date = new Date()
+  ): Promise<FarmhouseCalendar> {
+    const farmhouse = await prisma.farmhouse.findUnique({
+      where: { id: farmhouseId },
+      select: {
+        id: true,
+        timezone: true,
+        bookingHorizonDays: true,
+        isActive: true,
+        isPublished: true,
+        checkInTime: true,
+        checkOutTime: true,
+      },
+    });
+
+    if (!farmhouse || !farmhouse.isActive || !farmhouse.isPublished) {
+      throw notFound('Farmhouse not found');
+    }
+
+    const today = getLocalTodayIso(farmhouse.timezone, now);
+    const horizonEnd = addDaysIso(today, farmhouse.bookingHorizonDays);
+    const rangeStart = from && from > today ? from : today;
+    const requestedEnd = to ?? addDaysIso(rangeStart, 62);
+    const rangeEnd = requestedEnd < horizonEnd ? requestedEnd : horizonEnd;
+
+    if (rangeStart > rangeEnd) {
+      return { from: rangeStart, to: rangeStart, days: [] };
+    }
+
+    // Fetch all blocking intervals overlapping the display range.
+    // DAY_USE bookings/holds are excluded from night-range checks — their
+    // occupancy is represented by slot_usages below.
+    const spillStart = addDaysIso(rangeStart, -1);
+    const spillEnd = addDaysIso(rangeEnd, 1);
+    const [rows, slotDefs, usageRows] = await Promise.all([
+      prisma.$queryRaw<BlockingIntervalRow[]>`
+        SELECT farmhouse_id, 'BOOKING'::text AS source, check_in, check_out
+        FROM bookings
+        WHERE farmhouse_id = ${farmhouseId}::uuid
+          AND booking_state IN ('HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN')
+          AND booking_kind = 'OVERNIGHT'
+          AND stay_range && daterange(${rangeStart}::date, ${addDaysIso(rangeEnd, 1)}::date, '[)')
+        UNION ALL
+        SELECT farmhouse_id, 'HOLD'::text AS source, check_in, check_out
+        FROM inventory_holds
+        WHERE farmhouse_id = ${farmhouseId}::uuid
+          AND status = 'ACTIVE'
+          AND booking_kind = 'OVERNIGHT'
+          AND expires_at > ${now}
+          AND stay_range && daterange(${rangeStart}::date, ${addDaysIso(rangeEnd, 1)}::date, '[)')
+        UNION ALL
+        SELECT farmhouse_id, 'BLOCK'::text AS source, check_in, check_out
+        FROM date_blocks
+        WHERE farmhouse_id = ${farmhouseId}::uuid
+          AND stay_range && daterange(${rangeStart}::date, ${addDaysIso(rangeEnd, 1)}::date, '[)')
+      `,
+      prisma.dayUseSlot.findMany({
+        where: { farmhouseId, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      }),
+      prisma.slotUsage.findMany({
+        where: {
+          slot: { farmhouseId },
+          usageDate: { gte: toUtcDate(spillStart), lt: toUtcDate(spillEnd) },
+          OR: [
+            { booking: { bookingState: { in: ['HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN'] } } },
+            { hold: { status: 'ACTIVE', expiresAt: { gt: now } } },
+          ],
+        },
+        include: { slot: { select: { id: true, startTime: true, endTime: true } } },
+      }),
+    ]);
+
+    const { checkInTime, checkOutTime } = farmhouse;
+
+    // Occupancy intervals in absolute minutes
+    const bookedIntervals: Array<[number, number]> = [];
+    const blockedIntervals: Array<[number, number]> = [];
+    const slotIntervals: Array<{ slotId: string; date: string; interval: [number, number] }> = [];
+
+    for (const row of rows) {
+      const ci = formatUtcDateIso(row.check_in);
+      const co = formatUtcDateIso(row.check_out);
+      const iv =
+        row.source === 'BLOCK'
+          ? blockInterval(ci, co)
+          : stayInterval(ci, co, checkInTime, checkOutTime);
+      (row.source === 'BLOCK' ? blockedIntervals : bookedIntervals).push(iv);
+    }
+    for (const u of usageRows) {
+      const date = formatUtcDateIso(u.usageDate);
+      slotIntervals.push({
+        slotId: u.slot.id,
+        date,
+        interval: slotUsageInterval(date, u.slot.startTime, u.slot.endTime),
+      });
+      bookedIntervals.push(slotUsageInterval(date, u.slot.startTime, u.slot.endTime));
+    }
+
+    const overlaps = (iv: [number, number], list: Array<[number, number]>) =>
+      list.some((o) => intervalsOverlap(iv, o));
+
+    const days: FarmhouseCalendar['days'] = [];
+    for (let d = rangeStart; d <= rangeEnd; d = addDaysIso(d, 1)) {
+      if (d < today) {
+        days.push({ date: d, status: 'past' });
+        continue;
+      }
+      // A night starting on d occupies [d@checkInTime, (d+1)@checkOutTime)
+      const dayIv = stayInterval(d, addDaysIso(d, 1), checkInTime, checkOutTime);
+      const status: FarmhouseCalendarDayStatus = overlaps(dayIv, bookedIntervals)
+        ? 'booked'
+        : overlaps(dayIv, blockedIntervals)
+          ? 'blocked'
+          : 'available';
+
+      const entry: FarmhouseCalendar['days'][number] = { date: d, status };
+      if (slotDefs.length > 0) {
+        entry.slots = slotDefs.map((s) => {
+          const slotIv = slotUsageInterval(d, s.startTime, s.endTime);
+          const ownUsage = slotIntervals.find(
+            (si) => si.slotId === s.id && si.date === d
+          );
+          let slotStatus: FarmhouseCalendarDayStatus;
+          if (ownUsage) {
+            slotStatus = 'booked';
+          } else if (overlaps(slotIv, bookedIntervals) || overlaps(slotIv, blockedIntervals)) {
+            slotStatus = 'blocked';
+          } else {
+            slotStatus = 'available';
+          }
+          return {
+            slotId: s.id,
+            name: s.name,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            pricePaise: s.pricePaise,
+            status: slotStatus,
+          };
+        });
+      }
+      days.push(entry);
+    }
+
+    return { from: rangeStart, to: rangeEnd, days };
   }
 
   private static checkStaticRules(

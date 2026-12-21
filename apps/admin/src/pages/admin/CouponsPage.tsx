@@ -62,7 +62,25 @@ export function AdminCouponsPage() {
     queryClient.invalidateQueries({ queryKey: ['admin-coupons', farmhouseId] });
 
   const createMut = useMutation({
-    mutationFn: (input: CreateCouponInput) => api.createCoupon(farmhouseId, input),
+    mutationFn: (input: CreateCouponInput) => {
+      // Form works in rupees; API stores paise
+      const payload: CreateCouponInput = {
+        ...input,
+        discountValue:
+          input.discountType === DiscountType.FIXED
+            ? Math.round(input.discountValue * 100)
+            : input.discountValue,
+        maxDiscountPaise:
+          input.maxDiscountPaise != null
+            ? Math.round(input.maxDiscountPaise * 100)
+            : input.maxDiscountPaise,
+        minBookingPaise:
+          input.minBookingPaise != null
+            ? Math.round(input.minBookingPaise * 100)
+            : input.minBookingPaise,
+      };
+      return api.createCoupon(farmhouseId, payload);
+    },
     onSuccess: async () => {
       showSuccess('Coupon created.');
       form.reset({ discountType: DiscountType.PERCENTAGE, discountValue: 10, isActive: true });
@@ -115,9 +133,9 @@ export function AdminCouponsPage() {
         ) : !coupons || coupons.length === 0 ? (
           <p className="mt-2 text-sm text-ink-muted">No coupons yet.</p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase text-ink-muted">
+              <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                 <tr>
                   <th className="py-2">Code</th>
                   <th className="py-2">Discount</th>
@@ -230,46 +248,70 @@ export function AdminCouponsPage() {
           <FormField label="Discount Type" htmlFor="cp-type">
             <Select id="cp-type" {...form.register('discountType')}>
               <option value={DiscountType.PERCENTAGE}>Percentage (%)</option>
-              <option value={DiscountType.FIXED}>Fixed (paise)</option>
+              <option value={DiscountType.FIXED}>Fixed amount (₹)</option>
             </Select>
           </FormField>
           <FormField
-            label={discountType === DiscountType.PERCENTAGE ? 'Percent (1-100)' : 'Amount (paise)'}
+            label={discountType === DiscountType.PERCENTAGE ? 'Percent (1-100)' : 'Amount (₹)'}
             htmlFor="cp-value"
             error={form.formState.errors.discountValue?.message}
           >
             <Input
               id="cp-value"
               type="number"
-              {...form.register('discountValue', { valueAsNumber: true })}
+              min={1}
+              {...form.register('discountValue', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
-          <FormField label="Max discount (paise, optional)" htmlFor="cp-max">
+          <FormField label="Max discount (₹, optional)" htmlFor="cp-max">
             <Input
               id="cp-max"
               type="number"
-              {...form.register('maxDiscountPaise', { valueAsNumber: true })}
+              min={0}
+              {...form.register('maxDiscountPaise', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
-          <FormField label="Min booking (paise, optional)" htmlFor="cp-min">
+          <FormField label="Min booking (₹, optional)" htmlFor="cp-min">
             <Input
               id="cp-min"
               type="number"
-              {...form.register('minBookingPaise', { valueAsNumber: true })}
+              min={0}
+              {...form.register('minBookingPaise', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
           <FormField label="Usage limit (optional)" htmlFor="cp-limit">
             <Input
               id="cp-limit"
               type="number"
-              {...form.register('usageLimit', { valueAsNumber: true })}
+              min={1}
+              {...form.register('usageLimit', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
           <FormField label="Valid from (optional)" htmlFor="cp-from">
-            <Input id="cp-from" type="date" {...form.register('validFrom')} />
+            <Input
+              id="cp-from"
+              type="date"
+              {...form.register('validFrom', {
+                setValueAs: (v) => (v === '' ? undefined : v),
+              })}
+            />
           </FormField>
           <FormField label="Valid until (optional)" htmlFor="cp-until">
-            <Input id="cp-until" type="date" {...form.register('validUntil')} />
+            <Input
+              id="cp-until"
+              type="date"
+              {...form.register('validUntil', {
+                setValueAs: (v) => (v === '' ? undefined : v),
+              })}
+            />
           </FormField>
           <div className="flex items-end">
             <Button type="submit" disabled={createMut.isPending}>

@@ -8,6 +8,8 @@ import {
   calendarRangeQuerySchema,
   createCouponSchema,
   createDateBlockSchema,
+  createDayUseSlotSchema,
+  createManualBookingSchema,
   createPriceRuleSchema,
   initiateRefundSchema,
   listBookingsQuerySchema,
@@ -16,9 +18,14 @@ import {
   registerDeviceTokenSchema,
   unregisterDeviceTokenSchema,
   updateCouponSchema,
+  updateDayUseSlotSchema,
+  setFarmhouseAmenitiesSchema,
   updateFarmhouseBookingSettingsSchema,
+  updateFarmhousePolicySchema,
   updateOwnFarmhouseSchema,
   updatePriceRuleSchema,
+  createPaymentLinkSchema,
+  listPaymentLinksQuerySchema,
   uuidSchema,
   type AdminApproveBookingInput,
   type AdminCancelBookingInput,
@@ -26,6 +33,8 @@ import {
   type CalendarRangeQuery,
   type CreateCouponInput,
   type CreateDateBlockInput,
+  type CreateDayUseSlotInput,
+  type CreateManualBookingInput,
   type CreatePriceRuleInput,
   type InitiateRefundInput,
   type ListBookingsQuery,
@@ -33,10 +42,15 @@ import {
   type OfflinePaymentInput,
   type RegisterDeviceTokenInput,
   type UnregisterDeviceTokenInput,
+  type SetFarmhouseAmenitiesInput,
   type UpdateCouponInput,
+  type UpdateDayUseSlotInput,
   type UpdateFarmhouseBookingSettingsInput,
+  type UpdateFarmhousePolicyInput,
   type UpdateOwnFarmhouseInput,
   type UpdatePriceRuleInput,
+  type CreatePaymentLinkInput,
+  type ListPaymentLinksQuery,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
@@ -46,27 +60,32 @@ import {
   adminTransactionsQuerySchema,
 } from '../../services/adminInsights.service.js';
 import { AdminDashboardService } from '../../services/adminDashboard.service.js';
-import { BookingService } from '../../services/booking.service.js';
+import { BookingService, maskBookingCustomerContacts } from '../../services/booking.service.js';
 import { BookingLifecycleService } from '../../services/bookingLifecycle.service.js';
 import { CalendarAdminService } from '../../services/calendarAdmin.service.js';
 import { CouponService } from '../../services/coupon.service.js';
+import { DayUseService } from '../../services/dayUse.service.js';
 import { DeviceTokenService } from '../../services/deviceToken.service.js';
 import { FarmhouseService } from '../../services/farmhouse.service.js';
+import { ManualBookingService } from '../../services/manualBooking.service.js';
+import { PaymentLinkService } from '../../services/paymentLink.service.js';
 import { RefundService } from '../../services/refund.service.js';
 import { TenantScopeService } from '../../services/tenantAccess.service.js';
+import { staffRouter } from './staff.routes.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
 const ruleParamSchema = z.object({ id: uuidSchema, ruleId: uuidSchema });
 const blockParamSchema = z.object({ id: uuidSchema, blockId: uuidSchema });
+const slotParamSchema = z.object({ id: uuidSchema, slotId: uuidSchema });
 const couponParamSchema = z.object({ id: uuidSchema, couponId: uuidSchema });
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate);
+adminRouter.use(staffRouter);
 
 adminRouter.get(
   '/farmhouses',
-  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
   async (req, res, next) => {
     try {
       const farmhouses = await FarmhouseService.getMyFarmhouses(getAuth(req));
@@ -114,6 +133,91 @@ adminRouter.patch(
 );
 
 adminRouter.get(
+  '/amenities',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  async (req, res, next) => {
+    try {
+      const amenities = await FarmhouseService.listAmenities();
+      res.status(200).json({ data: amenities });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/farmhouses/:id/amenities',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const amenityIds = await FarmhouseService.getFarmhouseAmenityIds(id, getAuth(req));
+      res.status(200).json({ data: { amenityIds } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.put(
+  '/farmhouses/:id/amenities',
+  requirePermission(PermissionKey.FARMHOUSE_UPDATE_OWN),
+  validate(idParamSchema, 'params'),
+  validate(setFarmhouseAmenitiesSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const result = await FarmhouseService.setFarmhouseAmenities(
+        id,
+        req.validatedBody as SetFarmhouseAmenitiesInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
+  '/farmhouses/:id/policy',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const policy = await FarmhouseService.getFarmhousePolicy(id, getAuth(req));
+      res.status(200).json({ data: policy });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.put(
+  '/farmhouses/:id/policy',
+  requirePermission(PermissionKey.FARMHOUSE_UPDATE_OWN),
+  validate(idParamSchema, 'params'),
+  validate(updateFarmhousePolicySchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const policy = await FarmhouseService.upsertFarmhousePolicy(
+        id,
+        req.validatedBody as UpdateFarmhousePolicyInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: policy });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
   '/farmhouses/:id/media',
   requirePermission(PermissionKey.MEDIA_VIEW_PRIVATE_OWN_FARMHOUSE),
   validate(idParamSchema, 'params'),
@@ -139,6 +243,23 @@ adminRouter.get(
         getAuth(req)
       );
       res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/bookings/manual',
+  requirePermission(PermissionKey.BOOKING_CREATE_MANUAL),
+  validate(createManualBookingSchema),
+  async (req, res, next) => {
+    try {
+      const booking = await ManualBookingService.create(
+        getAuth(req),
+        req.validatedBody as CreateManualBookingInput
+      );
+      res.status(201).json({ data: booking });
     } catch (err) {
       next(err);
     }
@@ -305,6 +426,79 @@ adminRouter.delete(
 );
 
 adminRouter.get(
+  '/farmhouses/:id/day-use-slots',
+  requirePermission(PermissionKey.PRICING_MANAGE_OWN),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const slots = await DayUseService.listSlots(id, getAuth(req));
+      res.status(200).json({ data: slots });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/farmhouses/:id/day-use-slots',
+  requirePermission(PermissionKey.PRICING_MANAGE_OWN),
+  validate(idParamSchema, 'params'),
+  validate(createDayUseSlotSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const created = await DayUseService.createSlot(
+        id,
+        req.validatedBody as CreateDayUseSlotInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(201).json({ data: created });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.patch(
+  '/farmhouses/:id/day-use-slots/:slotId',
+  requirePermission(PermissionKey.PRICING_MANAGE_OWN),
+  validate(slotParamSchema, 'params'),
+  validate(updateDayUseSlotSchema),
+  async (req, res, next) => {
+    try {
+      const { id, slotId } = req.validatedParams as { id: string; slotId: string };
+      const updated = await DayUseService.updateSlot(
+        id,
+        slotId,
+        req.validatedBody as UpdateDayUseSlotInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.delete(
+  '/farmhouses/:id/day-use-slots/:slotId',
+  requirePermission(PermissionKey.PRICING_MANAGE_OWN),
+  validate(slotParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id, slotId } = req.validatedParams as { id: string; slotId: string };
+      const result = await DayUseService.deleteSlot(id, slotId, getAuth(req), req.correlationId);
+      res.status(200).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
   '/farmhouses/:id/booking-settings',
   requirePermission(PermissionKey.BOOKING_SETTINGS_MANAGE_OWN),
   validate(idParamSchema, 'params'),
@@ -448,6 +642,21 @@ adminRouter.get(
 );
 
 adminRouter.get(
+  '/customers/:id/bookings',
+  requirePermission(PermissionKey.BOOKING_VIEW_OWN_FARMHOUSE),
+  validate(z.object({ id: uuidSchema }), 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const bookings = await AdminInsightsService.listCustomerBookings(getAuth(req), id);
+      res.status(200).json({ data: bookings });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.get(
   '/payments',
   requirePermission(PermissionKey.BOOKING_VIEW_OWN_FARMHOUSE),
   validate(adminTransactionsQuerySchema, 'query'),
@@ -504,13 +713,16 @@ adminRouter.post(
   async (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
+      const auth = getAuth(req);
       const result = await BookingLifecycleService.approveRequest(
         id,
         req.validatedBody as AdminApproveBookingInput,
-        getAuth(req),
+        auth,
         req.correlationId
       );
-      res.status(200).json({ data: result });
+      res.status(200).json({
+        data: { ...result, booking: maskBookingCustomerContacts(result.booking, auth) },
+      });
     } catch (err) {
       next(err);
     }
@@ -525,13 +737,14 @@ adminRouter.post(
   async (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
+      const auth = getAuth(req);
       const result = await BookingLifecycleService.rejectRequest(
         id,
         req.validatedBody as AdminRejectBookingInput,
-        getAuth(req),
+        auth,
         req.correlationId
       );
-      res.status(200).json({ data: result });
+      res.status(200).json({ data: maskBookingCustomerContacts(result, auth) });
     } catch (err) {
       next(err);
     }
@@ -546,13 +759,16 @@ adminRouter.post(
   async (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
+      const auth = getAuth(req);
       const result = await BookingLifecycleService.cancelByAdmin(
         id,
         req.validatedBody as AdminCancelBookingInput,
-        getAuth(req),
+        auth,
         req.correlationId
       );
-      res.status(200).json({ data: result });
+      res.status(200).json({
+        data: { ...result, booking: maskBookingCustomerContacts(result.booking, auth) },
+      });
     } catch (err) {
       next(err);
     }
@@ -566,12 +782,13 @@ adminRouter.post(
   async (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
+      const auth = getAuth(req);
       const updated = await BookingLifecycleService.checkInBooking(
         id,
-        getAuth(req),
+        auth,
         req.correlationId
       );
-      res.status(200).json({ data: updated });
+      res.status(200).json({ data: maskBookingCustomerContacts(updated, auth) });
     } catch (err) {
       next(err);
     }
@@ -585,12 +802,13 @@ adminRouter.post(
   async (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
+      const auth = getAuth(req);
       const updated = await BookingLifecycleService.checkOutBooking(
         id,
-        getAuth(req),
+        auth,
         req.correlationId
       );
-      res.status(200).json({ data: updated });
+      res.status(200).json({ data: maskBookingCustomerContacts(updated, auth) });
     } catch (err) {
       next(err);
     }
@@ -605,13 +823,16 @@ adminRouter.post(
   async (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
+      const auth = getAuth(req);
       const result = await BookingLifecycleService.recordOfflinePayment(
         id,
         req.validatedBody as OfflinePaymentInput,
-        getAuth(req),
+        auth,
         req.correlationId
       );
-      res.status(200).json({ data: result });
+      res.status(200).json({
+        data: { ...result, booking: maskBookingCustomerContacts(result.booking, auth) },
+      });
     } catch (err) {
       next(err);
     }
@@ -668,6 +889,21 @@ adminRouter.get(
 );
 
 adminRouter.post(
+  '/notifications/:id/read',
+  requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      await AdminDashboardService.markAdminNotificationRead(id, getAuth(req));
+      res.status(200).json({ data: { read: true } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
   '/device-tokens',
   requirePermission(PermissionKey.FARMHOUSE_VIEW_OWN),
   validate(registerDeviceTokenSchema),
@@ -699,6 +935,57 @@ adminRouter.delete(
         correlationId: req.correlationId,
       });
       res.status(200).json({ data: { unregistered: true } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ---------- Payment Links ----------
+
+adminRouter.get(
+  '/payment-links',
+  requirePermission(PermissionKey.PAYMENT_LINK_MANAGE),
+  validate(listPaymentLinksQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await PaymentLinkService.list(
+        getAuth(req),
+        req.validatedQuery as ListPaymentLinksQuery
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/payment-links',
+  requirePermission(PermissionKey.PAYMENT_LINK_MANAGE),
+  validate(createPaymentLinkSchema),
+  async (req, res, next) => {
+    try {
+      const link = await PaymentLinkService.create(
+        getAuth(req),
+        req.validatedBody as CreatePaymentLinkInput
+      );
+      res.status(201).json({ data: link });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+adminRouter.post(
+  '/payment-links/:id/cancel',
+  requirePermission(PermissionKey.PAYMENT_LINK_MANAGE),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const link = await PaymentLinkService.cancel(getAuth(req), id);
+      res.status(200).json({ data: link });
     } catch (err) {
       next(err);
     }

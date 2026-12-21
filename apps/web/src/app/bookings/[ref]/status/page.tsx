@@ -13,8 +13,12 @@ import { loadCustomerToken } from '@/lib/storage';
 export default function BookingStatusPage() {
   const params = useParams<{ ref: string }>();
   const refCode = params.ref;
-  const [token] = useState<string | null>(() => loadCustomerToken());
+  const [token, setToken] = useState<string | null>(null);
   const [pollAttempt, setPollAttempt] = useState(0);
+
+  useEffect(() => {
+    setToken(loadCustomerToken());
+  }, []);
 
   const statusQuery = useQuery({
     queryKey: ['booking-status', refCode],

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   updateFarmhouseBookingSettingsSchema,
@@ -12,6 +12,8 @@ import { useAuth } from '../../auth/AuthContext.js';
 import { Button, Card, EmptyState, FormField, Input, Skeleton } from '../../components/ui/Primitives.js';
 import { useToast } from '../../components/ui/Toast.js';
 import { api, ApiClientError } from '../../lib/apiClient.js';
+import { FarmhouseListingEditor } from './FarmhouseListingEditor.js';
+import { LocationPicker, type LatLng } from '../../components/LocationPicker.js';
 
 export function MyFarmhousePage() {
   const { activeFarmhouse } = useAuth();
@@ -31,6 +33,8 @@ export function MyFarmhousePage() {
     enabled: Boolean(farmhouseId),
   });
 
+  const [coords, setCoords] = useState<LatLng | null>(null);
+
   const profileForm = useForm<UpdateOwnFarmhouseInput>({
     resolver: zodResolver(updateOwnFarmhouseSchema),
   });
@@ -47,10 +51,18 @@ export function MyFarmhousePage() {
         addressLine1: farmhouseQuery.data.addressLine1 ?? '',
         city: farmhouseQuery.data.city ?? '',
         state: farmhouseQuery.data.state ?? '',
+        pincode: farmhouseQuery.data.pincode ?? '',
+        latitude: farmhouseQuery.data.latitude ?? undefined,
+        longitude: farmhouseQuery.data.longitude ?? undefined,
         contactPhone: farmhouseQuery.data.contactPhone ?? '',
         checkInTime: farmhouseQuery.data.checkInTime,
         checkOutTime: farmhouseQuery.data.checkOutTime,
       });
+      setCoords(
+        farmhouseQuery.data.latitude != null && farmhouseQuery.data.longitude != null
+          ? { lat: farmhouseQuery.data.latitude, lng: farmhouseQuery.data.longitude }
+          : null
+      );
     }
   }, [farmhouseQuery.data, profileForm]);
 
@@ -62,13 +74,18 @@ export function MyFarmhousePage() {
         bookingHorizonDays: settingsQuery.data.bookingHorizonDays,
         maxGuests: settingsQuery.data.maxGuests,
         extraGuestLimit: settingsQuery.data.extraGuestLimit,
-        extraGuestChargePaise: settingsQuery.data.extraGuestChargePaise,
+        extraGuestChargePaise: settingsQuery.data.extraGuestChargePaise / 100,
       });
     }
   }, [settingsQuery.data, settingsForm]);
 
   const updateProfileMut = useMutation({
-    mutationFn: (input: UpdateOwnFarmhouseInput) => api.updateMyFarmhouse(farmhouseId, input),
+    mutationFn: (input: UpdateOwnFarmhouseInput) =>
+      api.updateMyFarmhouse(farmhouseId, {
+        ...input,
+        latitude: coords?.lat ?? null,
+        longitude: coords?.lng ?? null,
+      }),
     onSuccess: async () => {
       showSuccess('Farmhouse profile updated.');
       await queryClient.invalidateQueries({ queryKey: ['admin-farmhouse-detail', farmhouseId] });
@@ -121,12 +138,23 @@ export function MyFarmhousePage() {
             <FormField label="Description" htmlFor="fh-desc">
               <Input id="fh-desc" {...profileForm.register('description')} />
             </FormField>
+            <FormField label="Address" htmlFor="fh-addr">
+              <Input id="fh-addr" {...profileForm.register('addressLine1')} />
+            </FormField>
             <div className="grid grid-cols-2 gap-3">
               <FormField label="City" htmlFor="fh-city">
                 <Input id="fh-city" {...profileForm.register('city')} />
               </FormField>
               <FormField label="Contact Phone" htmlFor="fh-phone">
                 <Input id="fh-phone" {...profileForm.register('contactPhone')} />
+              </FormField>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="State" htmlFor="fh-state">
+                <Input id="fh-state" {...profileForm.register('state')} />
+              </FormField>
+              <FormField label="Pincode" htmlFor="fh-pin">
+                <Input id="fh-pin" {...profileForm.register('pincode')} />
               </FormField>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -189,11 +217,17 @@ export function MyFarmhousePage() {
                   {...settingsForm.register('extraGuestLimit', { valueAsNumber: true })}
                 />
               </FormField>
-              <FormField label="Extra Guest Charge (paise)" htmlFor="bs-egc">
+              <FormField label="Extra Guest Charge (₹ per guest)" htmlFor="bs-egc">
                 <Input
                   id="bs-egc"
                   type="number"
-                  {...settingsForm.register('extraGuestChargePaise', { valueAsNumber: true })}
+                  step="0.01"
+                  {...settingsForm.register('extraGuestChargePaise', {
+                    setValueAs: (v) =>
+                      v === '' || v === null || v === undefined
+                        ? 0
+                        : Math.round(Number(v) * 100),
+                  })}
                 />
               </FormField>
             </div>
@@ -203,6 +237,30 @@ export function MyFarmhousePage() {
           </form>
         </Card>
       </div>
+
+      <Card>
+        <h2 className="font-serif text-lg font-semibold text-ink">Location on Map</h2>
+        <p className="mt-1 text-sm text-ink-muted">
+          Guests ko exact location dikhegi — map pe click karke pinpoint karo. Pin drop karne pe
+          address fields apne aap bhar jaate hain.
+        </p>
+        <div className="mt-4">
+          <LocationPicker
+            value={coords}
+            onChange={setCoords}
+            onAddressFound={(addr) => {
+              const current = profileForm.getValues();
+              if (addr.addressLine1 && !current.addressLine1)
+                profileForm.setValue('addressLine1', addr.addressLine1);
+              if (addr.city && !current.city) profileForm.setValue('city', addr.city);
+              if (addr.state && !current.state) profileForm.setValue('state', addr.state);
+              if (addr.pincode && !current.pincode) profileForm.setValue('pincode', addr.pincode);
+            }}
+          />
+        </div>
+      </Card>
+
+      <FarmhouseListingEditor farmhouseId={farmhouseId} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { RoleName } from '@romeo/shared';
 import type { Prisma } from '@prisma/client';
 import {
   ErrorCode,
@@ -17,6 +18,27 @@ import { SettingsService } from './settings.service.js';
 import { TenantScopeService } from './tenantAccess.service.js';
 
 const SORTABLE_FIELDS = new Set(['createdAt', 'checkIn', 'checkOut', 'totalPaise']);
+
+/**
+ * Farmhouse admins must not see customer contact details — all customer
+ * communication goes through the platform (super admin). Super admins keep
+ * full visibility.
+ */
+export function maskBookingCustomerContacts<T>(booking: T, auth: AuthContext): T {
+  if (auth.roles.includes(RoleName.SUPER_ADMIN)) return booking;
+  const b = booking as Record<string, unknown>;
+  // Walk-in / manual bookings: the farmhouse staff entered the contact
+  // details themselves, so there is nothing to hide.
+  if (b.isManual === true) return booking;
+  const masked: Record<string, unknown> = { ...b };
+  const customer = b.customer as Record<string, unknown> | null | undefined;
+  if (customer && typeof customer === 'object') {
+    masked.customer = { ...customer, phone: null, email: null };
+  }
+  if (typeof b.customerPhone === 'string') masked.customerPhone = null;
+  if (typeof b.customerEmail === 'string') masked.customerEmail = null;
+  return masked as T;
+}
 
 export class BookingService {
   static async listAdminBookings(
@@ -66,7 +88,25 @@ export class BookingService {
         skip,
         take,
         orderBy: { [sortField]: query.sortOrder },
-        include: {
+        select: {
+          id: true,
+          referenceCode: true,
+          farmhouseId: true,
+          checkIn: true,
+          checkOut: true,
+          guestCount: true,
+          bookingState: true,
+          paymentState: true,
+          bookingMode: true,
+          totalPaise: true,
+          paidPaise: true,
+          amountDueNow: true,
+          amountDueLater: true,
+          customerName: true,
+          customerPhone: true,
+          customerEmail: true,
+          createdAt: true,
+          isManual: true,
           farmhouse: { select: { id: true, name: true, slug: true } },
           customer: { select: { id: true, fullName: true, phone: true, email: true } },
         },
@@ -74,16 +114,39 @@ export class BookingService {
       prisma.booking.count({ where }),
     ]);
 
-    return formatPaginatedResult(items, total, page, limit);
+    const maskedItems = items.map((b) => maskBookingCustomerContacts(b, auth));
+    return formatPaginatedResult(maskedItems, total, page, limit);
   }
 
   static async getAdminBookingById(bookingId: string, auth: AuthContext) {
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
-      include: {
+      select: {
+        id: true,
+        referenceCode: true,
+        farmhouseId: true,
+        checkIn: true,
+        checkOut: true,
+        guestCount: true,
+        bookingState: true,
+        paymentState: true,
+        bookingMode: true,
+        totalPaise: true,
+        paidPaise: true,
+        amountDueNow: true,
+        amountDueLater: true,
+        customerName: true,
+        customerPhone: true,
+        customerEmail: true,
+        createdAt: true,
+        expiresAt: true,
+        isManual: true,
         farmhouse: { select: { id: true, name: true, slug: true } },
         customer: { select: { id: true, fullName: true, phone: true, email: true } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
+        slotUsages: {
+          include: { slot: { select: { id: true, name: true, startTime: true, endTime: true } } },
+        },
       },
     });
 
@@ -92,7 +155,7 @@ export class BookingService {
     }
 
     TenantScopeService.assertFarmhouseAccess(auth, booking.farmhouseId);
-    return booking;
+    return maskBookingCustomerContacts(booking, auth);
   }
 
   static async listCustomerBookings(

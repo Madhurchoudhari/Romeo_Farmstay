@@ -2,26 +2,34 @@ import { useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import * as Notifications from 'expo-notifications';
-import * as SecureStore from 'expo-secure-store';
+import { secureSet } from '../lib/secureStorage';
 import { DevicePlatform } from '@romeo/shared';
 import { mobileApi } from '../lib/apiClient';
 
 const PUSH_TOKEN_KEY = 'romeo_mobile_push_token';
 
-Notifications.setNotificationHandler({
-  handleNotification: () =>
-    Promise.resolve({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
-});
+const isWeb = Platform.OS === 'web';
+
+if (!isWeb) {
+  Notifications.setNotificationHandler({
+    handleNotification: () =>
+      Promise.resolve({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+      }),
+  });
+}
+
+type PushData = { bookingId?: string; conversationId?: string; type?: string };
 
 export function usePushNotifications(
   isAuthenticated: boolean,
-  onOpenBooking: (bookingId: string) => void
+  onOpenBooking: (bookingId: string) => void,
+  onOpenChat?: () => void
 ) {
   const registerPushToken = useCallback(async () => {
+    if (isWeb) return;
     try {
       const { status: existing } = await Notifications.getPermissionsAsync();
       let finalStatus = existing;
@@ -44,33 +52,35 @@ export function usePushNotifications(
         platform: isIos ? DevicePlatform.IOS : DevicePlatform.ANDROID,
         deviceId,
       });
-      await SecureStore.setItemAsync(PUSH_TOKEN_KEY, token);
+      await secureSet(PUSH_TOKEN_KEY, token);
     } catch {
       // Push registration failure must never block admin usage
     }
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || isWeb) return;
+
+    const handleData = (data: PushData | undefined) => {
+      if (data?.bookingId) {
+        onOpenBooking(data.bookingId);
+      } else if (data?.conversationId || data?.type === 'chat_message') {
+        onOpenChat?.();
+      }
+    };
 
     // Foreground / background tap listener
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data as { bookingId?: string } | undefined;
-      if (data?.bookingId) {
-        onOpenBooking(data.bookingId);
-      }
+      handleData(response.notification.request.content.data as PushData | undefined);
     });
 
     // Killed-state launch tap listener
     void Notifications.getLastNotificationResponseAsync().then((last) => {
-      const data = last?.notification.request.content.data as { bookingId?: string } | undefined;
-      if (data?.bookingId) {
-        onOpenBooking(data.bookingId);
-      }
+      handleData(last?.notification.request.content.data as PushData | undefined);
     });
 
     return () => sub.remove();
-  }, [isAuthenticated, onOpenBooking]);
+  }, [isAuthenticated, onOpenBooking, onOpenChat]);
 
   return { registerPushToken };
 }

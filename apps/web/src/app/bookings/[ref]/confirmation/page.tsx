@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -14,7 +14,11 @@ function ConfirmationContent() {
   const sp = useSearchParams();
   const refCode = params.ref;
   const bookingId = sp.get('bookingId') ?? '';
-  const [token] = useState<string | null>(() => loadCustomerToken());
+  const [token, setToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    setToken(loadCustomerToken());
+  }, []);
   const [accountSaved, setAccountSaved] = useState(false);
 
   const detailQuery = useQuery({

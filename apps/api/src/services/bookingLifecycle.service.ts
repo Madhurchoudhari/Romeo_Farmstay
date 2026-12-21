@@ -15,6 +15,7 @@ import {
   type CancelBookingInput,
   type OfflinePaymentInput,
 } from '@romeo/shared';
+import { env } from '../config/env.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { getPaymentGateway } from '../providers/razorpay.js';
@@ -70,6 +71,12 @@ export class BookingLifecycleService {
       currency: booking.currency,
       receipt: booking.referenceCode,
       notes: { bookingId: booking.id, referenceCode: booking.referenceCode },
+      customer: {
+        id: booking.customerId,
+        name: booking.customerName,
+        phone: booking.customerPhone,
+        email: booking.customerEmail,
+      },
     });
 
     return prisma.$transaction(async (tx) => {
@@ -90,7 +97,12 @@ export class BookingLifecycleService {
       await tx.paymentOrder.create({
         data: {
           bookingId: booking.id,
-          gateway: 'RAZORPAY',
+          gateway:
+            env.PAYMENT_GATEWAY === 'cashfree'
+              ? 'CASHFREE'
+              : env.PAYMENT_GATEWAY === 'razorpay'
+                ? 'RAZORPAY'
+                : 'MOCK',
           gatewayOrderId: gwOrder.id,
           amountPaise: gwOrder.amount,
           currency: gwOrder.currency,

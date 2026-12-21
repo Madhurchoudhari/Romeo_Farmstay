@@ -45,7 +45,17 @@ export class RefundService {
       throw badRequest('Invalid refund amount');
     }
 
-    return prisma.$transaction(async (tx) => {
+    const existingRefund = await prisma.refund.findFirst({
+      where: {
+        bookingId: booking.id,
+        status: { in: [RefundStatus.PENDING, RefundStatus.PROCESSED] },
+      },
+    });
+    if (existingRefund) {
+      throw badRequest('A refund is already pending or processed for this booking');
+    }
+
+    const refund = await prisma.$transaction(async (tx) => {
       const refund = await tx.refund.create({
         data: {
           bookingId: booking.id,
@@ -86,6 +96,14 @@ export class RefundService {
 
       return refund;
     });
+
+    // Execute the gateway refund immediately when an online captured
+    // transaction exists; offline/manual payments stay PENDING for ops.
+    const txRecord = booking.transactions[0];
+    if (txRecord?.gatewayPaymentId) {
+      return this.executeGatewayRefund(refund.id, txRecord.gatewayPaymentId, auth.userId, correlationId);
+    }
+    return refund;
   }
 
   /**
@@ -158,14 +176,20 @@ export class RefundService {
     actorId: string | null = null,
     correlationId?: string
   ) {
-    const refund = await prisma.refund.findUnique({ where: { id: refundId } });
+    const refund = await prisma.refund.findUnique({
+      where: { id: refundId },
+      include: {
+        paymentTransaction: { include: { paymentOrder: true } },
+      },
+    });
     if (!refund) throw notFound('Refund not found');
 
     try {
       const gwRefund = await getPaymentGateway().initiateRefund(
         gatewayPaymentId,
         refund.amountPaise,
-        { bookingId: refund.bookingId, refundId: refund.id }
+        { bookingId: refund.bookingId, refundId: refund.id },
+        refund.paymentTransaction?.paymentOrder?.gatewayOrderId
       );
 
       const updated = await prisma.refund.update({

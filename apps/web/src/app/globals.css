@@ -74,7 +74,12 @@
   animation: marquee-scroll 45s linear infinite;
 }
 
-.animate-marquee:hover {
+.animate-marquee-fast {
+  animation-duration: 38s;
+}
+
+.animate-marquee:hover,
+.animate-marquee-fast:hover {
   animation-play-state: paused;
 }
 

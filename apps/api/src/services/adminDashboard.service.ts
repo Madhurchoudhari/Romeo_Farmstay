@@ -131,6 +131,7 @@ export class AdminDashboardService {
     const scopeFilter = TenantScopeService.getScopedFarmhouseFilter(auth);
     return prisma.notificationOutbox.findMany({
       where: {
+        readAt: null,
         OR: [
           { recipientUserId: auth.userId },
           { booking: scopeFilter },
@@ -139,5 +140,26 @@ export class AdminDashboardService {
       orderBy: { createdAt: 'desc' },
       take: Math.min(100, Math.max(1, limit)),
     });
+  }
+
+  static async markAdminNotificationRead(id: string, auth: AuthContext) {
+    const scopeFilter = TenantScopeService.getScopedFarmhouseFilter(auth);
+    const item = await prisma.notificationOutbox.findFirst({
+      where: {
+        id,
+        OR: [
+          { recipientUserId: auth.userId },
+          { booking: scopeFilter },
+        ],
+      },
+      select: { id: true, readAt: true },
+    });
+    if (!item) throw notFound('Notification not found');
+    if (!item.readAt) {
+      await prisma.notificationOutbox.update({
+        where: { id: item.id },
+        data: { readAt: new Date() },
+      });
+    }
   }
 }

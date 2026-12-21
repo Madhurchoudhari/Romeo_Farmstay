@@ -6,11 +6,18 @@ import {
   createAdminUserSchema,
   createCouponSchema,
   createFarmhouseSchema,
+  createManualBookingSchema,
+  createPaymentLinkSchema,
   initiateRefundSchema,
+  listPaymentLinksQuerySchema,
   listBookingsQuerySchema,
+  supportTicketsQuerySchema,
+  updateSupportTicketSchema,
   listCouponsQuerySchema,
   listFarmhousesQuerySchema,
+  deleteAdminUserSchema,
   updateAdminStatusSchema,
+  updateAdminUserSchema,
   updateCouponSchema,
   updateFarmhouseSchema,
   uuidSchema,
@@ -18,13 +25,20 @@ import {
   type CreateAdminUserInput,
   type CreateCouponInput,
   type CreateFarmhouseInput,
+  type CreateManualBookingInput,
+  type CreatePaymentLinkInput,
+  type ListPaymentLinksQuery,
   type InitiateRefundInput,
   type ListBookingsQuery,
   type ListCouponsQuery,
   type ListFarmhousesQuery,
   type UpdateAdminStatusInput,
+  type UpdateAdminUserInput,
+  type DeleteAdminUserInput,
   type UpdateCouponInput,
   type UpdateFarmhouseInput,
+  type SupportTicketsQuery,
+  type UpdateSupportTicketInput,
 } from '@romeo/shared';
 import { authenticate, getAuth, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
@@ -39,7 +53,10 @@ import {
   updateSettingSchema,
 } from '../../services/platformAdmin.service.js';
 import { FarmhouseService } from '../../services/farmhouse.service.js';
+import { ManualBookingService } from '../../services/manualBooking.service.js';
+import { PaymentLinkService } from '../../services/paymentLink.service.js';
 import { RefundService } from '../../services/refund.service.js';
+import { SupportService } from '../../services/support.service.js';
 
 const idParamSchema = z.object({ id: uuidSchema });
 const couponIdParamSchema = z.object({ id: uuidSchema });
@@ -204,6 +221,48 @@ superadminRouter.patch(
   }
 );
 
+superadminRouter.patch(
+  '/admins/:id',
+  requirePermission(PermissionKey.ADMIN_UPDATE),
+  validate(idParamSchema, 'params'),
+  validate(updateAdminUserSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const updated = await AdminManagementService.updateAdminUser(
+        id,
+        req.validatedBody as UpdateAdminUserInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.delete(
+  '/admins/:id',
+  requirePermission(PermissionKey.ADMIN_DELETE),
+  validate(idParamSchema, 'params'),
+  validate(deleteAdminUserSchema, 'body'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const result = await AdminManagementService.deleteAdminUser(
+        id,
+        req.validatedBody as DeleteAdminUserInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 superadminRouter.get(
   '/coupons',
   requirePermission(PermissionKey.COUPON_MANAGE),
@@ -323,6 +382,21 @@ superadminRouter.get(
 );
 
 superadminRouter.get(
+  '/customers/:id/bookings',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const result = await PlatformAdminService.listCustomerBookings(id);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
   '/transactions',
   requirePermission(PermissionKey.BOOKING_VIEW_ANY),
   validate(transactionsQuerySchema, 'query'),
@@ -400,6 +474,126 @@ superadminRouter.post(
         req.correlationId
       );
       res.status(201).json({ data: refund });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/support/tickets',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  validate(supportTicketsQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await SupportService.listTickets(
+        req.validatedQuery as SupportTicketsQuery
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.patch(
+  '/support/tickets/:id',
+  requirePermission(PermissionKey.SETTINGS_MANAGE),
+  validate(idParamSchema, 'params'),
+  validate(updateSupportTicketSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const updated = await SupportService.updateTicket(
+        id,
+        req.validatedBody as UpdateSupportTicketInput,
+        getAuth(req),
+        req.correlationId
+      );
+      res.status(200).json({ data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.get(
+  '/error-logs',
+  requirePermission(PermissionKey.BOOKING_VIEW_ANY),
+  async (req, res, next) => {
+    try {
+      const result = await SupportService.listErrorLogs();
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ---------- Payment Links ----------
+
+superadminRouter.get(
+  '/payment-links',
+  requirePermission(PermissionKey.PAYMENT_LINK_MANAGE),
+  validate(listPaymentLinksQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const result = await PaymentLinkService.list(
+        getAuth(req),
+        req.validatedQuery as ListPaymentLinksQuery
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.post(
+  '/payment-links',
+  requirePermission(PermissionKey.PAYMENT_LINK_MANAGE),
+  validate(createPaymentLinkSchema),
+  async (req, res, next) => {
+    try {
+      const link = await PaymentLinkService.create(
+        getAuth(req),
+        req.validatedBody as CreatePaymentLinkInput
+      );
+      res.status(201).json({ data: link });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+superadminRouter.post(
+  '/payment-links/:id/cancel',
+  requirePermission(PermissionKey.PAYMENT_LINK_MANAGE),
+  validate(idParamSchema, 'params'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.validatedParams as { id: string };
+      const link = await PaymentLinkService.cancel(getAuth(req), id);
+      res.status(200).json({ data: link });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ---------- Manual / Walk-in Booking (any farmhouse) ----------
+
+superadminRouter.post(
+  '/bookings/manual',
+  requirePermission(PermissionKey.BOOKING_CREATE_MANUAL),
+  validate(createManualBookingSchema),
+  async (req, res, next) => {
+    try {
+      const booking = await ManualBookingService.create(
+        getAuth(req),
+        req.validatedBody as CreateManualBookingInput
+      );
+      res.status(201).json({ data: booking });
     } catch (err) {
       next(err);
     }

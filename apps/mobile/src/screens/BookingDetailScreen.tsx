@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Image,
   Linking,
   Pressable,
   RefreshControl,
@@ -9,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookingState } from '@romeo/shared';
 import { useAuth } from '../auth/AuthContext';
@@ -19,9 +21,11 @@ import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { MobileApiError, mobileApi } from '../lib/apiClient';
 import { formatDateRange, formatInrFromPaise, formatIsoDateLocal } from '../lib/format';
 import { BOOKING_STATE_MAP } from '../lib/statusMaps';
+import { VILLA_HERO_IMAGE } from '../theme/assets';
 import { theme } from '../theme/tokens';
 
 type ActionKind = 'approve' | 'reject' | 'cancel' | 'refund' | null;
+const VILLA_BANNER = VILLA_HERO_IMAGE;
 
 export function BookingDetailScreen({ bookingId }: { bookingId: string }) {
   const { activeFarmhouse } = useAuth();
@@ -159,15 +163,20 @@ export function BookingDetailScreen({ bookingId }: { bookingId: string }) {
     >
       <OfflineBanner isOffline={isOffline} />
 
+      <View style={styles.bannerWrap}>
+        <Image source={VILLA_BANNER} style={styles.bannerImg} resizeMode="cover" />
+        <View style={styles.bannerOverlay} />
+        <View style={styles.bannerBadges}>
+          <BookingStatusChip state={b.bookingState} />
+          <PaymentStatusChip state={b.paymentState} />
+        </View>
+      </View>
+
       <View style={styles.card}>
         <Text style={styles.ref}>{b.referenceCode}</Text>
         <Text style={styles.sub}>
           {b.farmhouse.name} · {formatDateRange(b.checkIn, b.checkOut, timezone)}
         </Text>
-        <View style={styles.badges}>
-          <BookingStatusChip state={b.bookingState} />
-          <PaymentStatusChip state={b.paymentState} />
-        </View>
         {Boolean(feedback) && <Text style={styles.feedback}>{feedback}</Text>}
       </View>
 
@@ -183,18 +192,21 @@ export function BookingDetailScreen({ bookingId }: { bookingId: string }) {
               style={styles.contactBtn}
               onPress={() => void Linking.openURL(`tel:${phone}`)}
             >
+              <Ionicons name="call-outline" size={16} color={theme.colors.primary} />
               <Text style={styles.contactText}>Call</Text>
             </Pressable>
             <Pressable
               style={styles.contactBtn}
               onPress={() => void Linking.openURL(`https://wa.me/${digits}`)}
             >
+              <Ionicons name="logo-whatsapp" size={16} color={theme.colors.primary} />
               <Text style={styles.contactText}>WhatsApp</Text>
             </Pressable>
             <Pressable
               style={styles.contactBtn}
               onPress={() => void Linking.openURL(`sms:${phone}`)}
             >
+              <Ionicons name="chatbubble-outline" size={16} color={theme.colors.primary} />
               <Text style={styles.contactText}>SMS</Text>
             </Pressable>
           </View>
@@ -372,10 +384,28 @@ const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.colors.cream },
   card: {
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radii.md,
+    borderRadius: theme.radii.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     padding: 16,
+    gap: 8,
+  },
+  bannerWrap: {
+    height: 170,
+    borderRadius: theme.radii.lg,
+    overflow: 'hidden',
+    backgroundColor: theme.colors.darkBg,
+  },
+  bannerImg: { width: '100%', height: '100%' },
+  bannerOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 30, 22, 0.25)',
+  },
+  bannerBadges: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    flexDirection: 'row',
     gap: 8,
   },
   ref: { fontSize: 20, fontWeight: '700', color: theme.colors.primary },
@@ -392,6 +422,8 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.sm,
     borderWidth: 1,
     borderColor: theme.colors.primary,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

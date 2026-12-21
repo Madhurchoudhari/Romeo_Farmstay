@@ -29,7 +29,7 @@ async function startWorkers() {
     startReconciliationWorker(),
   ];
 
-  logger.info('Romeo Farmstay standalone worker process started');
+  logger.info('Roamio Farmstay standalone worker process started');
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {

@@ -1,15 +1,25 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { BookingState } from '@romeo/shared';
+import { BookingState, PermissionKey } from '@romeo/shared';
+import { useAuth } from '../../auth/AuthContext.js';
+import { ManualBookingModal, type CreatedPaymentLinkInfo, type ManualBookingInput } from '../../components/bookings/ManualBookingModal.js';
 import { Button, Card, Input, Select, Skeleton } from '../../components/ui/Primitives.js';
 import { api } from '../../lib/apiClient.js';
 import { formatDateRange, formatInrFromPaise } from '../../lib/format.js';
 
+const WEB_BASE =
+  (import.meta.env.VITE_WEB_URL as string | undefined) ||
+  `${window.location.protocol}//${window.location.hostname}:3000`;
+
 export function SuperAdminBookingsPage() {
+  const { hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const [state, setState] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [createdLink, setCreatedLink] = useState<CreatedPaymentLinkInfo | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['superadmin-bookings', state, search, page],
@@ -24,11 +34,54 @@ export function SuperAdminBookingsPage() {
         .then((r) => r),
   });
 
+  const { data: farmhousesData } = useQuery({
+    queryKey: ['superadmin-farmhouses-all'],
+    queryFn: () => api.listAllFarmhouses({ limit: 100 }),
+  });
+  const farmhouses = (farmhousesData?.data ?? []).map((f) => ({ id: f.id, name: f.name }));
+
+  const manualMutation = useMutation({
+    mutationFn: async (input: ManualBookingInput) => {
+      const { paymentLink, ...bookingInput } = input;
+      const bookingRes = await api.createSuperAdminManualBooking(bookingInput);
+      const booking = bookingRes.data;
+      if (!paymentLink) return { booking, link: null };
+      const linkRes = await api.createPaymentLink('superadmin', {
+        farmhouseId: input.farmhouseId,
+        bookingId: booking.id,
+        amountRupees: paymentLink.amountRupees,
+        note: `Booking ${booking.referenceCode}`,
+        guestName: input.customerName,
+        guestPhone: input.customerPhone,
+        expiresInHours: paymentLink.expiresInHours,
+      });
+      return { booking, link: linkRes.data };
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['superadmin-bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['payment-links', 'superadmin'] });
+      if (result.link) {
+        setCreatedLink({
+          url: `${WEB_BASE}/pay/${result.link.token}`,
+          amountRupees: result.link.amountPaise / 100,
+          bookingReference: result.booking.referenceCode,
+        });
+      } else {
+        setManualOpen(false);
+      }
+    },
+  });
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-serif text-2xl font-bold text-ink">All Bookings</h1>
-        <p className="text-sm text-ink-muted">Platform-wide booking list.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-2xl font-bold text-ink">All Bookings</h1>
+          <p className="text-sm text-ink-muted">Platform-wide booking list.</p>
+        </div>
+        {hasPermission(PermissionKey.BOOKING_CREATE_MANUAL) && (
+          <Button onClick={() => setManualOpen(true)}>+ Manual / Walk-in Booking</Button>
+        )}
       </div>
 
       <Card>
@@ -78,9 +131,9 @@ export function SuperAdminBookingsPage() {
         ) : data.data.length === 0 ? (
           <p className="text-sm text-ink-muted">No bookings found.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase text-ink-muted">
+              <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                 <tr>
                   <th className="py-2">Reference</th>
                   <th className="py-2">Farmhouse</th>
@@ -144,6 +197,21 @@ export function SuperAdminBookingsPage() {
           </div>
         )}
       </Card>
+
+      <ManualBookingModal
+        open={manualOpen}
+        farmhouses={farmhouses}
+        defaultFarmhouseId={farmhouses[0]?.id ?? ''}
+        isPending={manualMutation.isPending}
+        error={manualMutation.error instanceof Error ? manualMutation.error.message : ''}
+        createdLink={createdLink}
+        onSubmit={(input) => manualMutation.mutate(input)}
+        onClose={() => {
+          setManualOpen(false);
+          setCreatedLink(null);
+          manualMutation.reset();
+        }}
+      />
     </div>
   );
 }

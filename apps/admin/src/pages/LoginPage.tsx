@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { adminLoginSchema, RoleName, type AdminLoginInput } from '@romeo/shared';
 import { useAuth } from '../auth/AuthContext.js';
-import { Button, Card, FormField, Input } from '../components/ui/Primitives.js';
+import { Button, Card, FormField, Input, PasswordInput } from '../components/ui/Primitives.js';
 import { ApiClientError } from '../lib/apiClient.js';
 
 export function LoginPage() {
@@ -44,7 +44,7 @@ export function LoginPage() {
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <ShieldCheck className="h-6 w-6" />
           </div>
-          <h1 className="mt-4 font-serif text-2xl font-bold text-primary">Romeo Farmstay</h1>
+          <h1 className="mt-4 font-serif text-2xl font-bold text-primary">Roamio Farmstay</h1>
           <p className="mt-1 text-sm text-ink-muted">
             Sign in to the Admin &amp; Operations Portal
           </p>
@@ -71,9 +71,8 @@ export function LoginPage() {
           </FormField>
 
           <FormField label="Password" htmlFor="login-password" error={errors.password?.message}>
-            <Input
+            <PasswordInput
               id="login-password"
-              type="password"
               autoComplete="current-password"
               placeholder="••••••••"
               {...register('password')}

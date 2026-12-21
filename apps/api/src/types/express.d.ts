@@ -1,9 +1,7 @@
-import type { RoleName } from '@romeo/shared';
-
 export interface AuthContext {
   userId: string;
   sessionId: string;
-  roles: RoleName[];
+  roles: string[];
   permissions: string[];
   assignedFarmhouseIds: string[];
   ipAddress: string;

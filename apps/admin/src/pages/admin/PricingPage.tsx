@@ -36,7 +36,7 @@ export function PricingPage() {
     resolver: zodResolver(createPriceRuleSchema),
     defaultValues: {
       ruleType: PriceRuleType.BASE,
-      amountPaise: 1200000,
+      amountPaise: 12000,
       daysOfWeek: [],
       priority: 10,
       isActive: true,
@@ -50,7 +50,7 @@ export function PricingPage() {
       form.reset({
         name: '',
         ruleType: PriceRuleType.BASE,
-        amountPaise: 1200000,
+        amountPaise: 12000,
         daysOfWeek: [],
         priority: 10,
         isActive: true,
@@ -102,9 +102,9 @@ export function PricingPage() {
             ) : !rules || rules.length === 0 ? (
               <p className="mt-2 text-sm text-ink-muted">No price rules configured yet.</p>
             ) : (
-              <div className="mt-3 overflow-x-auto">
+              <div className="mt-3 max-h-[65vh] overflow-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-border text-xs uppercase text-ink-muted">
+                  <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                     <tr>
                       <th className="py-2">Name</th>
                       <th className="py-2">Type</th>
@@ -159,14 +159,20 @@ export function PricingPage() {
                 </Select>
               </FormField>
               <FormField
-                label="Amount (paise)"
+                label="Amount per night (₹)"
                 htmlFor="rule-amount"
                 error={form.formState.errors.amountPaise?.message}
               >
                 <Input
                   id="rule-amount"
                   type="number"
-                  {...form.register('amountPaise', { valueAsNumber: true })}
+                  step="0.01"
+                  {...form.register('amountPaise', {
+                    setValueAs: (v) =>
+                      v === '' || v === null || v === undefined
+                        ? undefined
+                        : Math.round(Number(v) * 100),
+                  })}
                 />
               </FormField>
               <FormField label="Priority" htmlFor="rule-priority">

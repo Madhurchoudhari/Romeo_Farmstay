@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { CalendarCheck2, MapPin, Sparkles } from 'lucide-react';
 import {
   AvailabilityStatus,
@@ -35,6 +36,7 @@ export function FarmhouseResultCard({
   guests,
   onSwitchDates,
 }: FarmhouseResultCardProps) {
+  const router = useRouter();
   const isAvailable = item.availability_status === AvailabilityStatus.AVAILABLE;
   const detailHref = `/farmhouses/${item.slug}?check_in=${checkIn}&check_out=${checkOut}&guests=${guests}`;
   const coverPhoto = getFarmhouseGallery(item.slug)[0];
@@ -47,7 +49,11 @@ export function FarmhouseResultCard({
 
   return (
     <article
-      className={`overflow-hidden rounded-lg border transition-shadow ${
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('a,button')) return;
+        router.push(detailHref);
+      }}
+      className={`cursor-pointer overflow-hidden rounded-lg border transition-shadow ${
         isAvailable
           ? 'border-border bg-surface shadow-sm hover:shadow-md'
           : 'border-border/70 bg-stone-100/80 opacity-85'
@@ -82,7 +88,11 @@ export function FarmhouseResultCard({
         <div className="flex flex-col justify-between p-5 sm:col-span-2">
           <div>
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <h2 className="font-serif text-xl font-bold text-ink">{item.name}</h2>
+              <h2 className="font-serif text-xl font-bold text-ink">
+                <Link href={detailHref} className="transition-colors hover:text-primary">
+                  {item.name}
+                </Link>
+              </h2>
               <span className="rounded border border-border bg-cream px-2 py-0.5 text-xs font-medium text-ink-muted">
                 {item.bookingMode === 'INSTANT' ? 'Instant Booking' : 'Request to Book'}
               </span>

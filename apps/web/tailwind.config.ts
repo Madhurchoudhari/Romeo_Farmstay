@@ -39,7 +39,17 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    function ({ addVariant }) {
+      // Only apply :hover styles on devices that support real hover (mouse/trackpad).
+      // Prevents buttons/links from sticking in "hovered" state after a tap on touch screens.
+      addVariant('hover', '@media (hover: hover) and (pointer: fine) { &:hover }');
+      addVariant(
+        'group-hover',
+        '@media (hover: hover) and (pointer: fine) { &:is(:where(.group):hover *) }'
+      );
+    },
+  ],
 };
 
 export default config;

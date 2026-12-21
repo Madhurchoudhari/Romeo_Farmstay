@@ -29,18 +29,35 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  EMAIL_FROM: z.string().default('Romeo Farmstay <noreply@localhost>'),
+  EMAIL_FROM: z.string().default('Roamio Farmstay <noreply@localhost>'),
   OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
   OTP_LENGTH: z.coerce.number().int().min(4).max(8).default(6),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(30),
   OTP_PHONE_HOURLY_LIMIT: z.coerce.number().int().min(1).max(50).default(5),
   OTP_IP_HOURLY_LIMIT: z.coerce.number().int().min(1).max(200).default(20),
+  // Demo/testing only: when set, this OTP is accepted for any phone.
+  // NEVER set this in real production.
+  DEV_OTP_CODE: z.string().optional(),
 
-  PAYMENT_GATEWAY: z.enum(['mock', 'razorpay']).default('mock'),
+  PAYMENT_GATEWAY: z.enum(['mock', 'razorpay', 'cashfree']).default('mock'),
+  // Demo/testing only: when true, checkout skips the payment gateway and
+  // confirms the booking immediately. NEVER enable in real production.
+  DEMO_SKIP_PAYMENT: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+
+  // Cashfree Payment Gateway (PG APIs)
+  CASHFREE_APP_ID: z.string().optional(),
+  CASHFREE_SECRET_KEY: z.string().optional(),
+  CASHFREE_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+  CASHFREE_WEBHOOK_SECRET: z.string().optional(),
+  // Public web app URL used as payment gateway return_url
+  PUBLIC_WEB_URL: z.string().url().default('http://localhost:3000'),
 
   DEFAULT_TIMEZONE: z.string().default('Asia/Kolkata'),
   DEFAULT_CURRENCY: z.string().default('INR'),

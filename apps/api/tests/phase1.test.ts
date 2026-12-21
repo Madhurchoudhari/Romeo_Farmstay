@@ -30,14 +30,14 @@ describe('Romeo Farmstay - Phase 1 Foundation & Security Gates', () => {
     await prisma.$connect();
 
     // Ensure roles & permissions exist (idempotent)
-    const superAdminRole = await prisma.role.findUniqueOrThrow({
-      where: { name: RoleName.SUPER_ADMIN },
+    const superAdminRole = await prisma.role.findFirstOrThrow({
+      where: { name: RoleName.SUPER_ADMIN, farmhouseId: null },
     });
-    const fhAdminRole = await prisma.role.findUniqueOrThrow({
-      where: { name: RoleName.FARMHOUSE_ADMIN },
+    const fhAdminRole = await prisma.role.findFirstOrThrow({
+      where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null },
     });
-    const customerRole = await prisma.role.findUniqueOrThrow({
-      where: { name: RoleName.CUSTOMER },
+    const customerRole = await prisma.role.findFirstOrThrow({
+      where: { name: RoleName.CUSTOMER, farmhouseId: null },
     });
 
     const passwordHash = await hashPassword('TestPass@123');

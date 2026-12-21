@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
 import { format, getDay, parse, startOfMonth, endOfMonth, startOfWeek } from 'date-fns';
@@ -10,7 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '../../auth/AuthContext.js';
 import { Button, Card, EmptyState, FormField, Input, Skeleton } from '../../components/ui/Primitives.js';
 import { useToast } from '../../components/ui/Toast.js';
-import { api, ApiClientError } from '../../lib/apiClient.js';
+import { api, ApiClientError, type BookingDetail } from '../../lib/apiClient.js';
 import { formatDateRange } from '../../lib/format.js';
 
 const locales = { 'en-IN': enIN };
@@ -28,6 +29,9 @@ interface CalendarEvent {
   start: Date;
   end: Date;
   kind: 'BOOKING' | 'HOLD' | 'BLOCK';
+  guestCount?: number;
+  expiresAt?: string;
+  reason?: string | null;
 }
 
 export function CalendarPage() {
@@ -36,6 +40,7 @@ export function CalendarPage() {
   const queryClient = useQueryClient();
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [conflictMessage, setConflictMessage] = useState('');
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
 
   const fromIso = format(startOfMonth(currentDate), 'yyyy-MM-dd');
   const toIso = format(endOfMonth(currentDate), 'yyyy-MM-dd');
@@ -57,6 +62,7 @@ export function CalendarPage() {
         start: new Date(b.checkIn),
         end: new Date(b.checkOut),
         kind: 'BOOKING',
+        guestCount: b.guestCount,
       });
     }
     for (const h of data.holds) {
@@ -66,6 +72,8 @@ export function CalendarPage() {
         start: new Date(h.checkIn),
         end: new Date(h.checkOut),
         kind: 'HOLD',
+        guestCount: h.guestCount,
+        expiresAt: h.expiresAt,
       });
     }
     for (const bl of data.blocks) {
@@ -75,6 +83,7 @@ export function CalendarPage() {
         start: new Date(bl.checkIn),
         end: new Date(bl.checkOut),
         kind: 'BLOCK',
+        reason: bl.reason,
       });
     }
     return list;
@@ -97,6 +106,12 @@ export function CalendarPage() {
       setConflictMessage(msg);
       showError(msg);
     },
+  });
+
+  const bookingQuery = useQuery({
+    queryKey: ['admin-booking-detail', selectedEvent?.kind === 'BOOKING' ? selectedEvent.id : ''],
+    queryFn: () => api.getAdminBooking(selectedEvent!.id).then((r) => r.data),
+    enabled: selectedEvent?.kind === 'BOOKING',
   });
 
   const deleteBlockMut = useMutation({
@@ -137,6 +152,7 @@ export function CalendarPage() {
                 events={events}
                 date={currentDate}
                 onNavigate={(d) => setCurrentDate(d)}
+                onSelectEvent={(e) => setSelectedEvent(e as CalendarEvent)}
                 views={['month']}
                 defaultView="month"
                 eventPropGetter={(event) => {
@@ -239,6 +255,148 @@ export function CalendarPage() {
           </Card>
         </div>
       </div>
+
+      {selectedEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setSelectedEvent(null)}
+        >
+          <div onClick={(e) => e.stopPropagation()}>
+          <Card className="w-full max-w-md">
+            <div className="flex items-start justify-between">
+              <h2 className="font-serif text-lg font-semibold text-ink">
+                {selectedEvent.kind === 'BOOKING'
+                  ? 'Booking Details'
+                  : selectedEvent.kind === 'HOLD'
+                    ? 'Active Hold'
+                    : 'Date Block'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSelectedEvent(null)}
+                className="text-ink-muted hover:text-ink"
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            {selectedEvent.kind === 'BOOKING' ? (
+              bookingQuery.isLoading ? (
+                <Skeleton className="mt-4 h-40" />
+              ) : bookingQuery.isError || !bookingQuery.data ? (
+                <p className="mt-4 text-sm text-rose-700">Could not load booking details.</p>
+              ) : (
+                <BookingDetailView booking={bookingQuery.data} timezone={activeFarmhouse.timezone} />
+              )
+            ) : selectedEvent.kind === 'HOLD' ? (
+              <div className="mt-4 space-y-2 text-sm text-ink">
+                <p>
+                  <span className="text-ink-muted">Dates:</span>{' '}
+                  {formatDateRange(
+                    selectedEvent.start.toISOString().slice(0, 10),
+                    selectedEvent.end.toISOString().slice(0, 10),
+                    activeFarmhouse.timezone,
+                  )}
+                </p>
+                <p>
+                  <span className="text-ink-muted">Guests:</span> {selectedEvent.guestCount ?? '—'}
+                </p>
+                {selectedEvent.expiresAt && (
+                  <p>
+                    <span className="text-ink-muted">Expires:</span>{' '}
+                    {format(new Date(selectedEvent.expiresAt), 'dd MMM yyyy, hh:mm a')}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3 text-sm text-ink">
+                <p>
+                  <span className="text-ink-muted">Dates:</span>{' '}
+                  {formatDateRange(
+                    selectedEvent.start.toISOString().slice(0, 10),
+                    selectedEvent.end.toISOString().slice(0, 10),
+                    activeFarmhouse.timezone,
+                  )}
+                </p>
+                {selectedEvent.reason && (
+                  <p>
+                    <span className="text-ink-muted">Reason:</span> {selectedEvent.reason}
+                  </p>
+                )}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={deleteBlockMut.isPending}
+                  onClick={() => {
+                    deleteBlockMut.mutate(selectedEvent.id, {
+                      onSuccess: () => setSelectedEvent(null),
+                    });
+                  }}
+                >
+                  Remove Block
+                </Button>
+              </div>
+            )}
+          </Card>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BookingDetailView({
+  booking,
+  timezone,
+}: {
+  booking: BookingDetail;
+  timezone: string;
+}) {
+  const total = booking.totalPaise / 100;
+  return (
+    <div className="mt-4 space-y-3 text-sm text-ink">
+      <p className="font-medium text-ink">{booking.customerName ?? 'Guest'}</p>
+      {booking.customerPhone && (
+        <p>
+          <span className="text-ink-muted">Phone:</span> {booking.customerPhone}
+        </p>
+      )}
+      <p>
+        <span className="text-ink-muted">Reference:</span> {booking.referenceCode}
+      </p>
+      <p>
+        <span className="text-ink-muted">Dates:</span>{' '}
+        {formatDateRange(booking.checkIn, booking.checkOut, timezone)}
+      </p>
+      <p>
+        <span className="text-ink-muted">Guests:</span> {booking.guestCount}
+      </p>
+      <p>
+        <span className="text-ink-muted">Total:</span> ₹{total.toLocaleString('en-IN')}
+      </p>
+      <p>
+        <span className="text-ink-muted">Status:</span> {booking.bookingState} · {booking.paymentState}
+      </p>
+      {booking.slotUsages && booking.slotUsages.length > 0 && (
+        <div>
+          <p className="text-ink-muted">Day-use slots:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {booking.slotUsages.map((u) => (
+              <li key={u.id}>
+                {u.slot.name} — {u.slot.startTime}–{u.slot.endTime} on{' '}
+                {format(new Date(u.usageDate), 'dd MMM yyyy')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Link
+        to={`/admin/bookings/${booking.id}`}
+        className="inline-block text-sm font-medium text-brand-green underline"
+      >
+        Open full booking page →
+      </Link>
     </div>
   );
 }

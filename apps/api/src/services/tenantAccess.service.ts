@@ -2,20 +2,27 @@ import { RoleName } from '@romeo/shared';
 import { forbidden } from '../lib/errors.js';
 import type { AuthContext } from '../types/express.js';
 
+const SYSTEM_STAFF_ROLES = new Set<string>([RoleName.SUPER_ADMIN, RoleName.CUSTOMER]);
+
 export class TenantScopeService {
   /**
+   * Farmhouse staff = any role that is not a system CUSTOMER/SUPER_ADMIN role.
+   * Covers FARMHOUSE_ADMIN plus farmhouse-scoped custom staff roles (e.g. MANAGER).
+   */
+  static isFarmhouseStaff(auth: AuthContext): boolean {
+    return auth.roles.some((r) => !SYSTEM_STAFF_ROLES.has(r));
+  }
+
+  /**
    * Verifies that the authenticated user has access to the target farmhouse.
-   * For FARMHOUSE_ADMIN, allowed farmhouse IDs come strictly from DB assignments in AuthContext.
+   * For farmhouse staff, allowed farmhouse IDs come strictly from DB assignments in AuthContext.
    */
   static assertFarmhouseAccess(auth: AuthContext, farmhouseId: string): void {
     if (auth.roles.includes(RoleName.SUPER_ADMIN)) {
       return;
     }
 
-    if (
-      auth.roles.includes(RoleName.FARMHOUSE_ADMIN) &&
-      auth.assignedFarmhouseIds.includes(farmhouseId)
-    ) {
+    if (this.isFarmhouseStaff(auth) && auth.assignedFarmhouseIds.includes(farmhouseId)) {
       return;
     }
 
@@ -34,7 +41,7 @@ export class TenantScopeService {
       return requestedFarmhouseId ? { farmhouseId: requestedFarmhouseId } : {};
     }
 
-    if (auth.roles.includes(RoleName.FARMHOUSE_ADMIN)) {
+    if (this.isFarmhouseStaff(auth)) {
       if (requestedFarmhouseId) {
         if (!auth.assignedFarmhouseIds.includes(requestedFarmhouseId)) {
           throw forbidden('You do not have access to the requested farmhouse');
@@ -59,7 +66,7 @@ export class TenantScopeService {
     }
 
     if (
-      auth.roles.includes(RoleName.FARMHOUSE_ADMIN) &&
+      this.isFarmhouseStaff(auth) &&
       auth.assignedFarmhouseIds.includes(booking.farmhouseId)
     ) {
       return;

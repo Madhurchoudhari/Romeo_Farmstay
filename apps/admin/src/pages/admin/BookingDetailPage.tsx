@@ -233,14 +233,20 @@ export function BookingDetailPage() {
               className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4"
             >
               <FormField
-                label="Amount (paise)"
+                label="Amount (₹)"
                 htmlFor="offline-amount"
                 error={offlineForm.formState.errors.amountPaise?.message}
               >
                 <Input
                   id="offline-amount"
                   type="number"
-                  {...offlineForm.register('amountPaise', { valueAsNumber: true })}
+                  step="0.01"
+                  {...offlineForm.register('amountPaise', {
+                    setValueAs: (v) =>
+                      v === '' || v === null || v === undefined
+                        ? undefined
+                        : Math.round(Number(v) * 100),
+                  })}
                 />
               </FormField>
               <FormField label="Mode" htmlFor="offline-mode">

@@ -6,26 +6,34 @@ export interface StaticPageContent {
 
 export const STATIC_PAGES: Record<string, StaticPageContent | undefined> = {
   about: {
-    title: 'About Romeo Farmstay',
+    title: 'About Roamio Farmstay',
     description: 'Curated private farmhouses across India with live availability and verified hosts.',
     sections: [
       {
         heading: 'Our Mission',
-        body: 'Romeo Farmstay connects families and groups with private countryside retreats backed by real-time availability, transparent INR pricing, and dependable local hospitality.',
+        body: 'Roamio Farmstay connects families and groups with private countryside retreats backed by real-time availability, transparent INR pricing, and dependable local hospitality.',
       },
       {
         heading: 'Built for Certainty',
-        body: 'Unlike manual inquiry listings, every farmhouse calendar on Romeo Farmstay is server-verified so your selected dates are held exclusively while you complete checkout.',
+        body: 'Unlike manual inquiry listings, every farmhouse calendar on Roamio Farmstay is server-verified so your selected dates are held exclusively while you complete checkout.',
       },
     ],
   },
   contact: {
     title: 'Contact & Support',
-    description: 'Reach Romeo Farmstay guest support.',
+    description: 'Reach Roamio Farmstay guest support.',
     sections: [
       {
         heading: 'Guest Support',
-        body: 'For booking assistance, cancellations, or payment queries, please have your booking reference (e.g. RF-...) ready and visit My Bookings or email support@romeofarmstay.local.',
+        body: 'For booking assistance, cancellations, or payment queries, please have your booking reference (e.g. RF-...) ready and contact us:',
+      },
+      {
+        heading: 'Email',
+        body: 'help@raomiofarmstay.com — we usually respond within a few hours.',
+      },
+      {
+        heading: 'Phone / WhatsApp',
+        body: '+91 91303 63914 — call or WhatsApp us for quick booking help.',
       },
     ],
   },
@@ -49,7 +57,7 @@ export const STATIC_PAGES: Record<string, StaticPageContent | undefined> = {
   },
   terms: {
     title: 'Terms of Service',
-    description: 'Romeo Farmstay platform terms of service.',
+    description: 'Roamio Farmstay platform terms of service.',
     sections: [
       {
         heading: 'Bookings & House Rules',
@@ -59,11 +67,11 @@ export const STATIC_PAGES: Record<string, StaticPageContent | undefined> = {
   },
   privacy: {
     title: 'Privacy Policy',
-    description: 'How Romeo Farmstay handles guest information.',
+    description: 'How Roamio Farmstay handles guest information.',
     sections: [
       {
         heading: 'Data Protection',
-        body: 'Mobile numbers and email addresses are used strictly for booking verification, receipts, and stay updates. Payment card/UPI credentials are handled directly by Razorpay.',
+        body: 'Mobile numbers and email addresses are used strictly for booking verification, receipts, and stay updates. Payment card/UPI credentials are handled directly by our payment partner (Cashfree).',
       },
     ],
   },
@@ -73,7 +81,7 @@ export const STATIC_PAGES: Record<string, StaticPageContent | undefined> = {
     sections: [
       {
         heading: 'Policy Snapshot',
-        body: 'Every booking locks its applicable cancellation cutoff and fee schedule at confirmation. Eligible refunds are processed through Razorpay and tracked until gateway confirmation.',
+        body: 'Every booking locks its applicable cancellation cutoff and fee schedule at confirmation. Eligible refunds are processed through our payment partner (Cashfree) and tracked until gateway confirmation.',
       },
     ],
   },

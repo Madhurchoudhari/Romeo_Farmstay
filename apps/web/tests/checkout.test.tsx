@@ -25,7 +25,7 @@ describe('CheckoutPage preservation & double-click safety', () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.restoreAllMocks();
-    vi.spyOn(webApi, 'getQuote').mockResolvedValue({
+    vi.spyOn(webApi, 'postQuote').mockResolvedValue({
       data: {
         availability_status: 'AVAILABLE',
         unavailable_reason: null,
@@ -37,7 +37,10 @@ describe('CheckoutPage preservation & double-click safety', () => {
           guestCount: 4,
           extraGuests: 0,
           currency: 'INR',
+          bookingKind: 'OVERNIGHT',
           nightlyRates: [],
+          slotUsages: [],
+          dayUsePaise: 0,
           accommodationPaise: 2400000,
           extraGuestPaise: 0,
           addOns: [],

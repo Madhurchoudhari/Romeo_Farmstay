@@ -82,7 +82,7 @@ export async function authenticate(
       throw unauthorized('User account is disabled', ErrorCode.USER_DISABLED);
     }
 
-    const roles = user.userRoles.map((ur) => RoleName[ur.role.name]);
+    const roles = user.userRoles.map((ur) => ur.role.name);
     const permissionSet = new Set<string>();
     for (const ur of user.userRoles) {
       for (const rp of ur.role.rolePermissions) {

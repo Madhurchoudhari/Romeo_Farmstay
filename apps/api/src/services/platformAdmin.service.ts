@@ -2,10 +2,14 @@ import {
   BookingState,
   PaymentState,
   Prisma,
-  RoleName,
   SettingScope,
 } from '@prisma/client';
-import { SETTING_KEYS } from '@romeo/shared';
+import {
+  SETTING_KEYS,
+  RoleName,
+  mergeWebsiteContent,
+  type WebsiteContent,
+} from '@romeo/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { badRequest } from '../lib/errors.js';
@@ -52,6 +56,19 @@ export const updateSettingSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export class PlatformAdminService {
+  /** Public website content — saved JSON merged over shared defaults. */
+  static async getPublicWebsiteContent(): Promise<WebsiteContent> {
+    const setting = await prisma.setting.findFirst({
+      where: {
+        scope: SettingScope.GLOBAL,
+        farmhouseId: null,
+        key: SETTING_KEYS.WEBSITE_CONTENT,
+      },
+      select: { value: true },
+    });
+    return mergeWebsiteContent(setting?.value);
+  }
+
   static async getDashboard() {
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
@@ -133,7 +150,9 @@ export class PlatformAdminService {
     const { page, limit } = query;
     const skip = (page - 1) * limit;
 
-    const customerRole = await prisma.role.findUnique({ where: { name: RoleName.CUSTOMER } });
+    const customerRole = await prisma.role.findFirst({
+      where: { name: RoleName.CUSTOMER, farmhouseId: null },
+    });
     if (!customerRole) {
       return formatPaginatedResult([], 0, page, limit);
     }
@@ -171,7 +190,45 @@ export class PlatformAdminService {
       prisma.user.count({ where }),
     ]);
 
-    return formatPaginatedResult(items, total, page, limit);
+    // Enrich with stay stats: total paid, distinct farmhouses visited
+    const customerIds = items.map((u) => u.id);
+    const statsByCustomer = new Map<
+      string,
+      { stays: number; paidPaise: number; farmhouseNames: string[] }
+    >();
+    if (customerIds.length > 0) {
+      const [aggRows, fhRows] = await Promise.all([
+        prisma.booking.groupBy({
+          by: ['customerId'],
+          where: { customerId: { in: customerIds } },
+          _count: { _all: true },
+          _sum: { paidPaise: true },
+        }),
+        prisma.booking.findMany({
+          where: { customerId: { in: customerIds } },
+          select: { customerId: true, farmhouse: { select: { name: true } } },
+          distinct: ['customerId', 'farmhouseId'],
+        }),
+      ]);
+      for (const row of aggRows) {
+        statsByCustomer.set(row.customerId, {
+          stays: row._count._all,
+          paidPaise: row._sum.paidPaise ?? 0,
+          farmhouseNames: [],
+        });
+      }
+      for (const row of fhRows) {
+        const s = statsByCustomer.get(row.customerId);
+        if (s) s.farmhouseNames.push(row.farmhouse.name);
+      }
+    }
+
+    const enriched = items.map((u) => ({
+      ...u,
+      stats: statsByCustomer.get(u.id) ?? { stays: 0, paidPaise: 0, farmhouseNames: [] },
+    }));
+
+    return formatPaginatedResult(enriched, total, page, limit);
   }
 
   static async listTransactions(
@@ -215,6 +272,35 @@ export class PlatformAdminService {
     ]);
 
     return formatPaginatedResult(items, total, page, limit);
+  }
+
+  static async listCustomerBookings(customerId: string) {
+    const customer = await prisma.user.findUnique({
+      where: { id: customerId },
+      select: { id: true },
+    });
+    if (!customer) throw badRequest('Customer not found');
+
+    const items = await prisma.booking.findMany({
+      where: { customerId },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        id: true,
+        referenceCode: true,
+        checkIn: true,
+        checkOut: true,
+        guestCount: true,
+        bookingState: true,
+        paymentState: true,
+        totalPaise: true,
+        paidPaise: true,
+        createdAt: true,
+        farmhouse: { select: { id: true, name: true, slug: true, city: true } },
+      },
+    });
+
+    return { data: items };
   }
 
   static async listAuditLogs(

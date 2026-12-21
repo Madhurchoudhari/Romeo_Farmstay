@@ -13,6 +13,12 @@ import { formatPaginatedResult } from '../utils/pagination.js';
 import { AvailabilityService, validateDateRangeBasic } from './availability.service.js';
 import { SettingsService } from './settings.service.js';
 
+// Alternate names for cities (old vs new names) — matched case-insensitively
+const LOCATION_ALIASES: Record<string, string[]> = {
+  aurangabad: ['chhatrapati sambhajinagar'],
+  'chhatrapati sambhajinagar': ['aurangabad'],
+};
+
 export class SearchService {
   static async searchFarmhouses(
     query: PublicSearchQuery,
@@ -40,12 +46,16 @@ export class SearchService {
 
     if (query.location) {
       const loc = query.location.trim();
-      where.OR = [
-        { city: { contains: loc, mode: 'insensitive' } },
-        { state: { contains: loc, mode: 'insensitive' } },
-        { location: { name: { contains: loc, mode: 'insensitive' } } },
-        { location: { slug: { contains: loc.toLowerCase(), mode: 'insensitive' } } },
-      ];
+      const locLower = loc.toLowerCase();
+      // City aliases — e.g. Aurangabad is now Chhatrapati Sambhajinagar
+      const aliasTerms = LOCATION_ALIASES[locLower] ?? [];
+      const terms = [loc, ...aliasTerms];
+      where.OR = terms.flatMap((term) => [
+        { city: { contains: term, mode: 'insensitive' as const } },
+        { state: { contains: term, mode: 'insensitive' as const } },
+        { location: { name: { contains: term, mode: 'insensitive' as const } } },
+        { location: { slug: { contains: term.toLowerCase(), mode: 'insensitive' as const } } },
+      ]);
     }
 
     // Fetch matching active/published farmhouses + their base price rule in 2 compact queries (no N+1)
@@ -67,6 +77,8 @@ export class SearchService {
         minNights: true,
         maxNights: true,
         bookingHorizonDays: true,
+        checkInTime: true,
+        checkOutTime: true,
         isActive: true,
         priceRules: {
           where: { isActive: true, ruleType: 'BASE' },

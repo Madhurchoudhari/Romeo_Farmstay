@@ -67,6 +67,19 @@ export function SuperAdminCouponsPage() {
       const { scopeFarmhouseId, ...rest } = input;
       return api.createGlobalCoupon({
         ...rest,
+        // Form works in rupees; API stores paise
+        discountValue:
+          rest.discountType === DiscountType.FIXED
+            ? Math.round(rest.discountValue * 100)
+            : rest.discountValue,
+        maxDiscountPaise:
+          rest.maxDiscountPaise != null
+            ? Math.round(rest.maxDiscountPaise * 100)
+            : rest.maxDiscountPaise,
+        minBookingPaise:
+          rest.minBookingPaise != null
+            ? Math.round(rest.minBookingPaise * 100)
+            : rest.minBookingPaise,
         farmhouseId: scopeFarmhouseId === GLOBAL ? null : scopeFarmhouseId,
       });
     },
@@ -149,9 +162,9 @@ export function SuperAdminCouponsPage() {
         ) : !coupons || coupons.length === 0 ? (
           <p className="mt-4 text-sm text-ink-muted">No coupons found.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase text-ink-muted">
+              <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                 <tr>
                   <th className="py-2">Code</th>
                   <th className="py-2">Scope</th>
@@ -236,46 +249,70 @@ export function SuperAdminCouponsPage() {
           <FormField label="Discount Type" htmlFor="gcp-type">
             <Select id="gcp-type" {...form.register('discountType')}>
               <option value={DiscountType.PERCENTAGE}>Percentage (%)</option>
-              <option value={DiscountType.FIXED}>Fixed (paise)</option>
+              <option value={DiscountType.FIXED}>Fixed amount (₹)</option>
             </Select>
           </FormField>
           <FormField
-            label={discountType === DiscountType.PERCENTAGE ? 'Percent (1-100)' : 'Amount (paise)'}
+            label={discountType === DiscountType.PERCENTAGE ? 'Percent (1-100)' : 'Amount (₹)'}
             htmlFor="gcp-value"
             error={form.formState.errors.discountValue?.message}
           >
             <Input
               id="gcp-value"
               type="number"
-              {...form.register('discountValue', { valueAsNumber: true })}
+              min={1}
+              {...form.register('discountValue', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
-          <FormField label="Max discount (paise, optional)" htmlFor="gcp-max">
+          <FormField label="Max discount (₹, optional)" htmlFor="gcp-max">
             <Input
               id="gcp-max"
               type="number"
-              {...form.register('maxDiscountPaise', { valueAsNumber: true })}
+              min={0}
+              {...form.register('maxDiscountPaise', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
-          <FormField label="Min booking (paise, optional)" htmlFor="gcp-min">
+          <FormField label="Min booking (₹, optional)" htmlFor="gcp-min">
             <Input
               id="gcp-min"
               type="number"
-              {...form.register('minBookingPaise', { valueAsNumber: true })}
+              min={0}
+              {...form.register('minBookingPaise', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
           <FormField label="Usage limit (optional)" htmlFor="gcp-limit">
             <Input
               id="gcp-limit"
               type="number"
-              {...form.register('usageLimit', { valueAsNumber: true })}
+              min={1}
+              {...form.register('usageLimit', {
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
+              })}
             />
           </FormField>
           <FormField label="Valid from (optional)" htmlFor="gcp-from">
-            <Input id="gcp-from" type="date" {...form.register('validFrom')} />
+            <Input
+              id="gcp-from"
+              type="date"
+              {...form.register('validFrom', {
+                setValueAs: (v) => (v === '' ? undefined : v),
+              })}
+            />
           </FormField>
           <FormField label="Valid until (optional)" htmlFor="gcp-until">
-            <Input id="gcp-until" type="date" {...form.register('validUntil')} />
+            <Input
+              id="gcp-until"
+              type="date"
+              {...form.register('validUntil', {
+                setValueAs: (v) => (v === '' ? undefined : v),
+              })}
+            />
           </FormField>
           <div className="flex items-end">
             <Button type="submit" disabled={createMut.isPending}>

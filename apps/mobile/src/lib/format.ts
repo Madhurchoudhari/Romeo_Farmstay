@@ -13,12 +13,14 @@ export function formatIsoDateLocal(isoDate: string, timezone = 'Asia/Kolkata'): 
   const normalized = isoDate.length === 10 ? `${isoDate}T12:00:00.000Z` : isoDate;
   const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('en-IN', {
+  const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: timezone,
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
-  }).format(date);
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return `${get('day')}-${get('month')}-${get('year')}`;
 }
 
 export function formatDateRange(

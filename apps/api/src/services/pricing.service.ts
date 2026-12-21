@@ -1,9 +1,11 @@
-import { DiscountType, PriceRuleType, type Prisma, type PrismaClient } from '@prisma/client';
+import { BookingKind, DiscountType, PriceRuleType, type Prisma, type PrismaClient } from '@prisma/client';
 import {
   RoundingRule,
   SETTING_KEYS,
   type NightlyRateBreakdown,
   type QuoteBreakdown,
+  type SlotUsageBreakdown,
+  type SlotUsageInput,
 } from '@romeo/shared';
 import {
   formatUtcDateIso,
@@ -50,11 +52,15 @@ export class PricingService {
       guestCount: number;
       couponCode?: string;
       addOnIds?: string[];
+      bookingKind?: BookingKind;
+      slotUsages?: SlotUsageInput[];
     },
     db: DbClient = prisma,
     now: Date = new Date()
   ): Promise<QuoteBreakdown> {
     const nights = validateDateRangeBasic(params.checkIn, params.checkOut);
+    const bookingKind = params.bookingKind ?? BookingKind.OVERNIGHT;
+    const slotUsages = params.slotUsages ?? [];
 
     const farmhouse = await db.farmhouse.findUnique({
       where: { id: params.farmhouseId },
@@ -111,7 +117,7 @@ export class PricingService {
     const precedenceRank = new Map<string, number>();
     precedence.forEach((rt, idx) => precedenceRank.set(rt, idx));
 
-    const nightDates = iterateNights(params.checkIn, params.checkOut);
+    const nightDates = bookingKind === BookingKind.DAY_USE ? [] : iterateNights(params.checkIn, params.checkOut);
     const nightlyRates: NightlyRateBreakdown[] = [];
     let accommodationPaise = 0;
 
@@ -144,9 +150,45 @@ export class PricingService {
       });
     }
 
+    // Day-use slot usages — each (slot, date) pair is priced at the slot's flat price
+    const slotUsageBreakdown: SlotUsageBreakdown[] = [];
+    let dayUsePaise = 0;
+    if (slotUsages.length > 0) {
+      const slotIds = [...new Set(slotUsages.map((u) => u.slotId))];
+      const slots = await db.dayUseSlot.findMany({
+        where: { id: { in: slotIds }, farmhouseId: params.farmhouseId },
+      });
+      const slotById = new Map(slots.map((s) => [s.id, s]));
+      for (const usage of slotUsages) {
+        const slot = slotById.get(usage.slotId);
+        if (!slot) {
+          throw badRequest('Selected day-use slot is invalid');
+        }
+        slotUsageBreakdown.push({
+          slotId: slot.id,
+          name: slot.name,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          date: usage.date,
+          amountPaise: slot.pricePaise,
+        });
+        dayUsePaise += slot.pricePaise;
+      }
+    }
+    if (bookingKind === BookingKind.DAY_USE && slotUsageBreakdown.length === 0) {
+      throw badRequest('Day-use booking requires at least one slot selection');
+    }
+
+    // Billable units for per-night extras: nights for overnight stays,
+    // distinct usage dates for pure day-use bookings.
+    const billableUnits =
+      bookingKind === BookingKind.DAY_USE
+        ? new Set(slotUsages.map((u) => u.date)).size
+        : nights;
+
     const baseCap = farmhouse.baseGuests ?? farmhouse.maxGuests;
     const extraGuests = Math.max(0, params.guestCount - baseCap);
-    const extraGuestPaise = extraGuests * farmhouse.extraGuestChargePaise * nights;
+    const extraGuestPaise = extraGuests * farmhouse.extraGuestChargePaise * billableUnits;
 
     // Add-ons
     const requestedAddOnIds = params.addOnIds ?? [];
@@ -162,7 +204,7 @@ export class PricingService {
         },
       });
       for (const addOn of addOns) {
-        const nightMult = addOn.perNight ? nights : 1;
+        const nightMult = addOn.perNight ? billableUnits : 1;
         const guestMult = addOn.perGuest ? params.guestCount : 1;
         const lineAmount = addOn.amountPaise * nightMult * guestMult;
         addOnsPaise += lineAmount;
@@ -170,7 +212,7 @@ export class PricingService {
       }
     }
 
-    const subtotalPaise = accommodationPaise + extraGuestPaise + addOnsPaise;
+    const subtotalPaise = accommodationPaise + dayUsePaise + extraGuestPaise + addOnsPaise;
 
     // Coupon validation
     let couponResult: QuoteBreakdown['coupon'] = null;
@@ -240,11 +282,14 @@ export class PricingService {
       farmhouseId: params.farmhouseId,
       checkIn: params.checkIn,
       checkOut: params.checkOut,
-      nights,
+      nights: bookingKind === BookingKind.DAY_USE ? billableUnits : nights,
       guestCount: params.guestCount,
       extraGuests,
       currency: 'INR',
+      bookingKind,
       nightlyRates,
+      slotUsages: slotUsageBreakdown,
+      dayUsePaise,
       accommodationPaise,
       extraGuestPaise,
       addOns: addOnItems,

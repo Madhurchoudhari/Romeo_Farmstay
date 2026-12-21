@@ -94,12 +94,16 @@ export class NotificationService {
             select: { token: true },
           });
           const pushProvider = getPushProvider();
+          const outboxPayload = item.payload as Record<string, unknown>;
           for (const t of tokens) {
             const res = await pushProvider.send({
               token: t.token,
-              title: item.template.replace(/_/g, ' '),
-              body: `Update for booking`,
-              data: item.payload as Record<string, unknown>,
+              title:
+                (outboxPayload.title as string | undefined) ??
+                item.template.replace(/_/g, ' '),
+              body:
+                (outboxPayload.body as string | undefined) ?? 'Update for booking',
+              data: { ...outboxPayload, template: item.template },
             });
             if (!res.success && res.invalidToken) {
               await DeviceTokenService.deactivateTokenByValue(t.token);

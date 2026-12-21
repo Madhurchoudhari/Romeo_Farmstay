@@ -1,0 +1,16 @@
+# Netlify deploy config — monorepo (pnpm workspace)
+# Website: apps/web (Next.js 15)
+# API stays separate (Render) — web proxies /api/v1 via API_INTERNAL_URL rewrite.
+
+[build]
+  command = "pnpm install --frozen-lockfile && pnpm --filter @romeo/shared build && pnpm --filter @romeo/web build"
+  publish = "apps/web/.next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PNPM_VERSION = "10.23.0"
+
+# Next.js runtime plugin is auto-detected by Netlify.
+# Required env vars (set in Netlify UI → Site settings → Environment variables):
+#   API_INTERNAL_URL = https://<your-render-api>.onrender.com
+#   NEXT_PUBLIC_RAZORPAY_KEY_ID = (only if Razorpay used; leave empty for Cashfree)

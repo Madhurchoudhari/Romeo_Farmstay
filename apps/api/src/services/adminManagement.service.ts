@@ -1,8 +1,12 @@
-import { Prisma, RoleName } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { RoleName } from '@romeo/shared';
 import type {
   AssignAdminFarmhousesInput,
   CreateAdminUserInput,
+  DeleteAdminUserInput,
   UpdateAdminStatusInput,
+  UpdateAdminUserInput,
 } from '@romeo/shared';
 import { conflict, notFound } from '../lib/errors.js';
 import { hashPassword } from '../lib/password.js';
@@ -15,8 +19,8 @@ export class AdminManagementService {
     const { page, limit } = query;
     const skip = (page - 1) * limit;
 
-    const farmhouseAdminRole = await prisma.role.findUnique({
-      where: { name: RoleName.FARMHOUSE_ADMIN },
+    const farmhouseAdminRole = await prisma.role.findFirst({
+      where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null },
     });
     if (!farmhouseAdminRole) {
       return { data: [], meta: { page, limit, total: 0, totalPages: 1 } };
@@ -46,10 +50,16 @@ export class AdminManagementService {
           email: true,
           phone: true,
           isActive: true,
+          lastLoginAt: true,
           createdAt: true,
           farmhouseAssignments: {
-            where: { isActive: true },
-            select: { farmhouse: { select: { id: true, name: true, slug: true } } },
+            select: {
+              id: true,
+              farmhouseId: true,
+              isActive: true,
+              createdAt: true,
+              farmhouse: { select: { id: true, name: true, slug: true } },
+            },
           },
         },
       }),
@@ -59,8 +69,10 @@ export class AdminManagementService {
     return {
       data: items.map((u) => ({
         ...u,
-        farmhouses: u.farmhouseAssignments.map((a) => a.farmhouse),
-        farmhouseAssignments: undefined,
+        farmhouses: u.farmhouseAssignments
+          .filter((a) => a.isActive)
+          .map((a) => a.farmhouse),
+        assignments: u.farmhouseAssignments,
       })),
       meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
     };
@@ -76,11 +88,15 @@ export class AdminManagementService {
       throw conflict('An account with this email already exists');
     }
 
-    const passwordHash = await hashPassword(input.password);
+    const generatedPassword = input.password
+      ? null
+      : `Aa1!${randomBytes(6).toString('base64url')}`;
+    const plainPassword = input.password ?? generatedPassword!;
+    const passwordHash = await hashPassword(plainPassword);
 
     return prisma.$transaction(async (tx) => {
-      const role = await tx.role.findUniqueOrThrow({
-        where: { name: RoleName.FARMHOUSE_ADMIN },
+      const role = await tx.role.findFirstOrThrow({
+        where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null },
       });
 
       const user = await tx.user.create({
@@ -136,7 +152,7 @@ export class AdminManagementService {
         tx
       );
 
-      return user;
+      return { ...user, temporaryPassword: generatedPassword };
     });
   }
 
@@ -255,6 +271,129 @@ export class AdminManagementService {
       );
 
       return updated;
+    });
+  }
+
+  static async updateAdminUser(
+    adminUserId: string,
+    input: UpdateAdminUserInput,
+    auth: AuthContext,
+    correlationId?: string
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { id: adminUserId },
+        select: { id: true, email: true, fullName: true, phone: true, isActive: true },
+      });
+      if (!existing) {
+        throw notFound('Admin user not found');
+      }
+
+      if (input.email && input.email !== existing.email) {
+        const emailTaken = await tx.user.findUnique({ where: { email: input.email } });
+        if (emailTaken) {
+          throw conflict('An account with this email already exists');
+        }
+      }
+      if (input.phone && input.phone !== existing.phone) {
+        const phoneTaken = await tx.user.findUnique({ where: { phone: input.phone } });
+        if (phoneTaken) {
+          throw conflict('An account with this phone number already exists');
+        }
+      }
+
+      const data: Prisma.UserUpdateInput = {};
+      if (input.fullName !== undefined) data.fullName = input.fullName;
+      if (input.email !== undefined) data.email = input.email;
+      if (input.phone !== undefined) data.phone = input.phone;
+      if (input.password) {
+        data.passwordHash = await hashPassword(input.password);
+        // Password change revokes existing sessions so the new password is required
+        await tx.session.updateMany({
+          where: { userId: adminUserId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      const updated = await tx.user.update({
+        where: { id: adminUserId },
+        data,
+        select: { id: true, email: true, fullName: true, phone: true, isActive: true, lastLoginAt: true },
+      });
+
+      await recordAuditLog(
+        {
+          actorId: auth.userId,
+          action: 'ADMIN_USER_UPDATED',
+          entityType: 'user',
+          entityId: adminUserId,
+          beforeState: existing,
+          afterState: { ...updated, passwordChanged: Boolean(input.password) },
+          ipAddress: auth.ipAddress,
+          correlationId,
+        },
+        tx
+      );
+
+      return updated;
+    });
+  }
+
+  static async deleteAdminUser(
+    adminUserId: string,
+    input: DeleteAdminUserInput,
+    auth: AuthContext,
+    correlationId?: string
+  ) {
+    if (adminUserId === auth.userId) {
+      throw conflict('You cannot delete your own account');
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { id: adminUserId },
+        include: {
+          userRoles: { include: { role: { select: { name: true } } } },
+          _count: { select: { bookings: true } },
+        },
+      });
+      if (!existing) {
+        throw notFound('Admin user not found');
+      }
+
+      const isFarmhouseAdmin = existing.userRoles.some(
+        (r) => r.role.name === RoleName.FARMHOUSE_ADMIN
+      );
+      if (!isFarmhouseAdmin) {
+        throw conflict('Only farmhouse admin accounts can be deleted here');
+      }
+      if (existing._count.bookings > 0) {
+        throw conflict('This account has booking history and cannot be deleted');
+      }
+
+      const before = {
+        id: existing.id,
+        email: existing.email,
+        fullName: existing.fullName,
+      };
+
+      await tx.user.delete({ where: { id: adminUserId } });
+
+      await recordAuditLog(
+        {
+          actorId: auth.userId,
+          action: 'ADMIN_USER_DELETED',
+          entityType: 'user',
+          entityId: adminUserId,
+          beforeState: before,
+          afterState: { reason: input.reason ?? null },
+          ipAddress: auth.ipAddress,
+          correlationId,
+        },
+        tx
+      );
+
+      return { id: adminUserId };
     });
   }
 }

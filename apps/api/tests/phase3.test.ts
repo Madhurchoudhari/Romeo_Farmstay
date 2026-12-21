@@ -50,9 +50,9 @@ describe('Romeo Farmstay - Phase 3 Checkout, OTP, Payments, Refunds & Lifecycle'
     await prisma.$connect();
     setPaymentGateway(mockGateway);
 
-    const saRole = await prisma.role.findUniqueOrThrow({ where: { name: RoleName.SUPER_ADMIN } });
-    const fhRole = await prisma.role.findUniqueOrThrow({
-      where: { name: RoleName.FARMHOUSE_ADMIN },
+    const saRole = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SUPER_ADMIN, farmhouseId: null } });
+    const fhRole = await prisma.role.findFirstOrThrow({
+      where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null },
     });
     const pwHash = await hashPassword('Phase3Pass@123');
 

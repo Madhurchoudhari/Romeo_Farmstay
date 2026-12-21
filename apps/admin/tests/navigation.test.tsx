@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RoleName } from '@romeo/shared';
+import { PermissionKey, RoleName } from '@romeo/shared';
 import { AuthProvider } from '../src/auth/AuthContext.js';
 import { ProtectedRoute } from '../src/auth/ProtectedRoute.js';
 import { AppShell } from '../src/components/layout/AppShell.js';
@@ -26,6 +26,7 @@ describe('Role-based navigation & route guards', () => {
         phone: null,
         fullName: 'FH Admin',
         roles: [RoleName.FARMHOUSE_ADMIN],
+        permissions: Object.values(PermissionKey).map(String),
       })
     );
 
@@ -40,6 +41,7 @@ describe('Role-based navigation & route guards', () => {
           phone: null,
           fullName: 'FH Admin',
           roles: [RoleName.FARMHOUSE_ADMIN],
+        permissions: Object.values(PermissionKey).map(String),
         },
       },
     });

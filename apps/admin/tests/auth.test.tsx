@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RoleName } from '@romeo/shared';
+import { PermissionKey, RoleName } from '@romeo/shared';
 import { AuthProvider } from '../src/auth/AuthContext.js';
 import { ProtectedRoute } from '../src/auth/ProtectedRoute.js';
 import { ToastProvider } from '../src/components/ui/Toast.js';
@@ -53,6 +53,7 @@ describe('Auth flow and session expiry', () => {
           phone: null,
           fullName: 'Valley Admin',
           roles: [RoleName.FARMHOUSE_ADMIN],
+        permissions: Object.values(PermissionKey).map(String),
         },
       },
     });
@@ -61,7 +62,7 @@ describe('Auth flow and session expiry', () => {
     renderWithProviders('/login');
     const user = userEvent.setup();
     await user.type(screen.getByLabelText(/email address/i), 'admin@test.local');
-    await user.type(screen.getByLabelText(/password/i), 'Password@123');
+    await user.type(screen.getByLabelText(/^password$/i), 'Password@123');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     await waitFor(() => {
@@ -80,6 +81,7 @@ describe('Auth flow and session expiry', () => {
         phone: null,
         fullName: 'Valley Admin',
         roles: [RoleName.FARMHOUSE_ADMIN],
+        permissions: Object.values(PermissionKey).map(String),
       })
     );
     vi.spyOn(api, 'refresh').mockRejectedValue(new Error('Session revoked'));

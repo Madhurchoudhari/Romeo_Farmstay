@@ -9,3 +9,5 @@ export * from './schemas/search.js';
 export * from './schemas/pricing.js';
 export * from './schemas/checkout.js';
 export * from './schemas/mobile.js';
+export * from './schemas/support.js';
+export * from './websiteContent.js';

@@ -1,8 +1,10 @@
 import { BookingState, PaymentState, Prisma } from '@prisma/client';
+import { RoleName } from '@romeo/shared';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import type { AuthContext } from '../types/express.js';
 import { buildPagination, formatPaginatedResult } from '../utils/pagination.js';
+import { maskBookingCustomerContacts } from './booking.service.js';
 import { TenantScopeService } from './tenantAccess.service.js';
 import type { PaginatedResult } from '@romeo/shared';
 
@@ -44,6 +46,7 @@ export class AdminInsightsService {
       return formatPaginatedResult([], 0, page, limit);
     }
 
+    const isSuperAdmin = auth.roles.includes(RoleName.SUPER_ADMIN);
     const groups = await prisma.booking.groupBy({
       by: ['customerId'],
       where: { farmhouseId: { in: farmhouseIds } },
@@ -63,8 +66,12 @@ export class AdminInsightsService {
           ? {
               OR: [
                 { fullName: { contains: query.search, mode: 'insensitive' } },
-                { email: { contains: query.search, mode: 'insensitive' } },
-                { phone: { contains: query.search } },
+                ...(isSuperAdmin
+                  ? [
+                      { email: { contains: query.search, mode: 'insensitive' as const } },
+                      { phone: { contains: query.search } },
+                    ]
+                  : []),
               ],
             }
           : {}),
@@ -81,13 +88,65 @@ export class AdminInsightsService {
     });
 
     const countMap = new Map(pageGroups.map((g) => [g.customerId, g._count._all]));
+
+    // Prefer the name the guest typed at booking over the account profile name.
+    const nameRows = await prisma.booking.findMany({
+      where: {
+        customerId: { in: customerIds },
+        farmhouseId: { in: farmhouseIds },
+        customerName: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { customerId: true, customerName: true },
+      take: 1000,
+    });
+    const displayNameMap = new Map<string, string>();
+    for (const row of nameRows) {
+      if (row.customerName && !displayNameMap.has(row.customerId)) {
+        displayNameMap.set(row.customerId, row.customerName);
+      }
+    }
+
     const items = users.map((u) => ({
       ...u,
+      displayName: displayNameMap.get(u.id) ?? u.fullName,
+      // Farmhouse admins must not see customer contact details — only super admin does.
+      ...(isSuperAdmin ? {} : { email: null, phone: null }),
       bookingCount: countMap.get(u.id) ?? 0,
     }));
 
     // Note: search filter applied post-grouping may shrink the page; acceptable for admin scale.
     return formatPaginatedResult(items, total, page, limit);
+  }
+
+  /** All bookings a customer made at the admin's scoped farmhouse(s). */
+  static async listCustomerBookings(auth: AuthContext, customerId: string) {
+    const farmhouseIds = scopedFarmhouseIds(auth);
+    if (farmhouseIds.length === 0) return [];
+
+    const items = await prisma.booking.findMany({
+      where: { customerId, farmhouseId: { in: farmhouseIds } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        id: true,
+        referenceCode: true,
+        farmhouseId: true,
+        checkIn: true,
+        checkOut: true,
+        guestCount: true,
+        bookingState: true,
+        paymentState: true,
+        totalPaise: true,
+        paidPaise: true,
+        isManual: true,
+        createdAt: true,
+        customer: { select: { id: true, fullName: true, phone: true, email: true } },
+        farmhouse: { select: { id: true, name: true, slug: true } },
+      },
+    });
+
+    return items.map((b) => maskBookingCustomerContacts(b, auth));
   }
 
   static async listPayments(

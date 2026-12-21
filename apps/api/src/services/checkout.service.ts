@@ -7,10 +7,12 @@ import {
   type CheckoutInput,
 } from '@romeo/shared';
 import { formatUtcDateIso } from '../lib/date.js';
+import { env } from '../config/env.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { getPaymentGateway } from '../providers/razorpay.js';
 import { recordAuditLog } from './audit.service.js';
+import { DayUseService } from './dayUse.service.js';
 import { NotificationService } from './notification.service.js';
 import { PricingService } from './pricing.service.js';
 import { SettingsService } from './settings.service.js';
@@ -30,6 +32,8 @@ export interface CheckoutResponse {
     id: string;
     amount: number;
     currency: string;
+    paymentSessionId?: string;
+    mode?: string;
   } | null;
 }
 
@@ -61,7 +65,11 @@ export class CheckoutService {
           currency: existing.currency,
           expires_at: existing.expiresAt ? existing.expiresAt.toISOString() : null,
           razorpayOrder: order
-            ? { id: order.gatewayOrderId, amount: order.amountPaise, currency: order.currency }
+            ? {
+                id: order.gatewayOrderId,
+                amount: order.amountPaise,
+                currency: order.currency,
+              }
             : null,
         };
       }
@@ -73,6 +81,7 @@ export class CheckoutService {
       include: {
         farmhouse: true,
         booking: { select: { id: true } },
+        slotUsages: { include: { slot: { select: { id: true, farmhouseId: true } } } },
       },
     });
 
@@ -88,21 +97,52 @@ export class CheckoutService {
 
     const checkInIso = formatUtcDateIso(hold.checkIn);
     const checkOutIso = formatUtcDateIso(hold.checkOut);
+    const holdSlotUsages = hold.slotUsages.map((u) => ({
+      slotId: u.slotId,
+      date: formatUtcDateIso(u.usageDate),
+    }));
 
     // 2. Re-validate availability (excluding this hold itself) and capacity on the server
-    const conflicts = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM bookings
-      WHERE farmhouse_id = ${hold.farmhouseId}::uuid
-        AND booking_state IN ('HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN')
-        AND stay_range && daterange(${checkInIso}::date, ${checkOutIso}::date, '[)')
-      UNION ALL
-      SELECT id FROM date_blocks
-      WHERE farmhouse_id = ${hold.farmhouseId}::uuid
-        AND stay_range && daterange(${checkInIso}::date, ${checkOutIso}::date, '[)')
-      LIMIT 1
-    `;
-    if (conflicts.length > 0) {
-      throw conflict('Selected dates are no longer available', ErrorCode.DATE_CONFLICT);
+    if (hold.bookingKind === 'DAY_USE') {
+      const slotCheck = await DayUseService.checkSlotUsagesAvailability(
+        hold.farmhouseId,
+        holdSlotUsages,
+        prisma,
+        now,
+        { holdId: hold.id }
+      );
+      if (!slotCheck.available) {
+        throw conflict('Selected slot is no longer available', ErrorCode.DATE_CONFLICT);
+      }
+    } else {
+      const conflicts = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM bookings
+        WHERE farmhouse_id = ${hold.farmhouseId}::uuid
+          AND booking_state IN ('HOLD', 'PENDING_PAYMENT', 'REQUESTED', 'APPROVED', 'CONFIRMED', 'CHECKED_IN')
+          AND booking_kind = 'OVERNIGHT'
+          AND stay_range && daterange(${checkInIso}::date, ${checkOutIso}::date, '[)')
+        UNION ALL
+        SELECT id FROM date_blocks
+        WHERE farmhouse_id = ${hold.farmhouseId}::uuid
+          AND stay_range && daterange(${checkInIso}::date, ${checkOutIso}::date, '[)')
+        LIMIT 1
+      `;
+      if (conflicts.length > 0) {
+        throw conflict('Selected dates are no longer available', ErrorCode.DATE_CONFLICT);
+      }
+
+      if (holdSlotUsages.length > 0) {
+        const slotCheck = await DayUseService.checkSlotUsagesAvailability(
+          hold.farmhouseId,
+          holdSlotUsages,
+          prisma,
+          now,
+          { holdId: hold.id }
+        );
+        if (!slotCheck.available) {
+          throw conflict('Selected slot is no longer available', ErrorCode.DATE_CONFLICT);
+        }
+      }
     }
 
     const totalCapacity =
@@ -121,6 +161,8 @@ export class CheckoutService {
         guestCount: hold.guestCount,
         couponCode: input.couponCode,
         addOnIds: input.addOnIds,
+        bookingKind: hold.bookingKind,
+        slotUsages: holdSlotUsages,
       }),
       SettingsService.getSetting(
         SETTING_KEYS.CANCELLATION_POLICY_DEFAULTS,
@@ -148,11 +190,18 @@ export class CheckoutService {
       .toUpperCase()}`;
 
     const mode = hold.farmhouse.bookingMode;
+    const skipPayment = env.DEMO_SKIP_PAYMENT;
 
     // 4. For INSTANT mode, create gateway order before committing PENDING_PAYMENT booking
-    let gatewayOrder: { id: string; amount: number; currency: string; receipt: string } | null =
-      null;
-    if (mode === BookingMode.INSTANT) {
+    let gatewayOrder: {
+      id: string;
+      amount: number;
+      currency: string;
+      receipt: string;
+      paymentSessionId?: string;
+      mode?: string;
+    } | null = null;
+    if (mode === BookingMode.INSTANT && !skipPayment) {
       try {
         const order = await getPaymentGateway().createOrder({
           amountPaise: quote.amountDueNow,
@@ -162,12 +211,20 @@ export class CheckoutService {
             farmhouseId: hold.farmhouseId,
             referenceCode,
           },
+          customer: {
+            id: actorUserId,
+            name: input.name,
+            phone: input.phone,
+            email: input.email ?? null,
+          },
         });
         gatewayOrder = {
           id: order.id,
           amount: order.amount,
           currency: order.currency,
           receipt: order.receipt,
+          paymentSessionId: order.paymentSessionId,
+          mode: order.mode,
         };
       } catch {
         throw new AppError(
@@ -178,15 +235,22 @@ export class CheckoutService {
       }
     }
 
-    const expiresAt =
-      mode === BookingMode.INSTANT
+    const expiresAt = skipPayment
+      ? hold.expiresAt
+      : mode === BookingMode.INSTANT
         ? hold.expiresAt
         : new Date(now.getTime() + requestExpiryMinutes * 60 * 1000);
 
-    const initialBookingState =
-      mode === BookingMode.INSTANT ? BookingState.PENDING_PAYMENT : BookingState.REQUESTED;
-    const initialPaymentState =
-      mode === BookingMode.INSTANT ? PaymentState.INITIATED : PaymentState.NOT_STARTED;
+    const initialBookingState = skipPayment
+      ? BookingState.CONFIRMED
+      : mode === BookingMode.INSTANT
+        ? BookingState.PENDING_PAYMENT
+        : BookingState.REQUESTED;
+    const initialPaymentState = skipPayment
+      ? PaymentState.PAID
+      : mode === BookingMode.INSTANT
+        ? PaymentState.INITIATED
+        : PaymentState.NOT_STARTED;
 
     try {
       const created = await prisma.$transaction(async (tx) => {
@@ -205,13 +269,15 @@ export class CheckoutService {
             checkIn: hold.checkIn,
             checkOut: hold.checkOut,
             guestCount: hold.guestCount,
+            bookingKind: hold.bookingKind,
             bookingState: initialBookingState,
             paymentState: initialPaymentState,
             bookingMode: mode,
             currency: quote.currency,
             totalPaise: quote.totalPaise,
-            amountDueNow: quote.amountDueNow,
-            amountDueLater: quote.amountDueLater,
+            amountDueNow: skipPayment ? 0 : quote.amountDueNow,
+            amountDueLater: skipPayment ? 0 : quote.amountDueLater,
+            paidPaise: skipPayment ? quote.totalPaise : 0,
             customerName: input.name,
             customerPhone: input.phone,
             customerEmail: input.email ?? null,
@@ -222,14 +288,23 @@ export class CheckoutService {
           },
         });
 
+        // Move the hold's slot usages onto the new booking
+        if (hold.slotUsages.length > 0) {
+          await tx.slotUsage.updateMany({
+            where: { holdId: hold.id },
+            data: { holdId: null, bookingId: booking.id },
+          });
+        }
+
         await tx.bookingStatusHistory.create({
           data: {
             bookingId: booking.id,
             fromState: BookingState.HOLD,
             toState: initialBookingState,
             changedById: actorUserId,
-            reason:
-              mode === BookingMode.INSTANT
+            reason: skipPayment
+              ? 'Demo checkout — payment bypassed'
+              : mode === BookingMode.INSTANT
                 ? 'Instant checkout initiated'
                 : 'Request-to-Book submitted',
           },
@@ -239,7 +314,12 @@ export class CheckoutService {
           await tx.paymentOrder.create({
             data: {
               bookingId: booking.id,
-              gateway: 'RAZORPAY',
+              gateway:
+                env.PAYMENT_GATEWAY === 'cashfree'
+                  ? 'CASHFREE'
+                  : env.PAYMENT_GATEWAY === 'razorpay'
+                    ? 'RAZORPAY'
+                    : 'MOCK',
               gatewayOrderId: gatewayOrder.id,
               amountPaise: gatewayOrder.amount,
               currency: gatewayOrder.currency,
@@ -249,7 +329,40 @@ export class CheckoutService {
           });
         }
 
-        if (mode === BookingMode.REQUEST_TO_BOOK) {
+        if (skipPayment) {
+          const confirmedPayload = {
+            referenceCode,
+            farmhouseName: hold.farmhouse.name,
+            checkIn: checkInIso,
+            checkOut: checkOutIso,
+          };
+          if (input.phone) {
+            await NotificationService.enqueue(
+              {
+                bookingId: booking.id,
+                recipientUserId: actorUserId,
+                channel: NotificationChannel.SMS,
+                template: NotificationTemplate.BOOKING_CONFIRMED,
+                recipientAddress: input.phone,
+                payload: confirmedPayload,
+              },
+              tx
+            );
+          }
+          if (input.email) {
+            await NotificationService.enqueue(
+              {
+                bookingId: booking.id,
+                recipientUserId: actorUserId,
+                channel: NotificationChannel.EMAIL,
+                template: NotificationTemplate.BOOKING_CONFIRMED,
+                recipientAddress: input.email,
+                payload: confirmedPayload,
+              },
+              tx
+            );
+          }
+        } else if (mode === BookingMode.REQUEST_TO_BOOK) {
           const requestPayload = { referenceCode, farmhouseName: hold.farmhouse.name };
           await NotificationService.enqueue(
             {
@@ -314,6 +427,8 @@ export class CheckoutService {
               id: gatewayOrder.id,
               amount: gatewayOrder.amount,
               currency: gatewayOrder.currency,
+              paymentSessionId: gatewayOrder.paymentSessionId,
+              mode: gatewayOrder.mode,
             }
           : null,
       };

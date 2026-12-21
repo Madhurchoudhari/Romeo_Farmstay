@@ -37,11 +37,11 @@ describe('Romeo Farmstay - Phase 2 Booking Engine', () => {
   beforeAll(async () => {
     await prisma.$connect();
 
-    const fhAdminRole = await prisma.role.findUniqueOrThrow({
-      where: { name: RoleName.FARMHOUSE_ADMIN },
+    const fhAdminRole = await prisma.role.findFirstOrThrow({
+      where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null },
     });
-    const customerRole = await prisma.role.findUniqueOrThrow({
-      where: { name: RoleName.CUSTOMER },
+    const customerRole = await prisma.role.findFirstOrThrow({
+      where: { name: RoleName.CUSTOMER, farmhouseId: null },
     });
 
     const loc = await prisma.location.create({

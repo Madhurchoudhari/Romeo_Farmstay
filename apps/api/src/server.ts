@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './lib/logger.js';
+import { initSocket } from './lib/socket.js';
 import { prisma } from './lib/prisma.js';
 import { redis } from './lib/redis.js';
 import { scheduleHoldExpiryJob, startHoldExpiryWorker } from './queues/holdExpiry.worker.js';
@@ -43,9 +44,10 @@ async function start() {
   const server = app.listen(env.PORT, () => {
     logger.info(
       { port: env.PORT, env: env.NODE_ENV, inProcessWorkers: env.RUN_INPROCESS_WORKERS },
-      'Romeo Farmstay API listening'
+      'Roamio Farmstay API listening'
     );
   });
+  initSocket(server);
 
   let shuttingDown = false;
   const shutdown = (signal: string) => {

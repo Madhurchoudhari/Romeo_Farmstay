@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
+import { secureDelete, secureGet, secureSet } from '../lib/secureStorage';
 import type { AdminLoginInput } from '@romeo/shared';
 import {
   configureMobileApiAuth,
@@ -45,8 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(async () => {
     accessTokenRef.current = null;
-    await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => undefined);
-    await SecureStore.deleteItemAsync(USER_KEY).catch(() => undefined);
+    await secureDelete(REFRESH_KEY).catch(() => undefined);
+    await secureDelete(USER_KEY).catch(() => undefined);
     setUser(null);
     setFarmhouses([]);
     setActiveFarmhouseId('');
@@ -55,8 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applySession = useCallback(async (session: MobileSessionResponse) => {
     accessTokenRef.current = session.accessToken;
-    await SecureStore.setItemAsync(REFRESH_KEY, session.refreshToken);
-    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(session.user));
+    await secureSet(REFRESH_KEY, session.refreshToken);
+    await secureSet(USER_KEY, JSON.stringify(session.user));
     setUser(session.user);
   }, []);
 
@@ -65,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return refreshPromiseRef.current;
     }
 
-    const storedRefresh = await SecureStore.getItemAsync(REFRESH_KEY);
+    const storedRefresh = await secureGet(REFRESH_KEY);
     if (!storedRefresh) return null;
 
     const promise = mobileApi
@@ -100,10 +101,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const [bioRaw, storedRefresh] = await Promise.all([
-          SecureStore.getItemAsync(BIOMETRIC_KEY),
-          SecureStore.getItemAsync(REFRESH_KEY),
+          secureGet(BIOMETRIC_KEY),
+          secureGet(REFRESH_KEY),
         ]);
-        const bioOn = bioRaw === 'true';
+        const bioOn = bioRaw === 'true' && Platform.OS !== 'web';
         setBiometricEnabledState(bioOn);
 
         if (storedRefresh) {
@@ -145,10 +146,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      const pushToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY);
+      const pushToken = await secureGet(PUSH_TOKEN_KEY);
       if (pushToken) {
         await mobileApi.unregisterDeviceToken({ token: pushToken }).catch(() => undefined);
-        await SecureStore.deleteItemAsync(PUSH_TOKEN_KEY).catch(() => undefined);
+        await secureDelete(PUSH_TOKEN_KEY).catch(() => undefined);
       }
       await mobileApi.logout().catch(() => undefined);
     } finally {
@@ -157,13 +158,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession]);
 
   const setBiometricEnabled = useCallback(async (enabled: boolean) => {
-    await SecureStore.setItemAsync(BIOMETRIC_KEY, enabled ? 'true' : 'false');
+    await secureSet(BIOMETRIC_KEY, enabled ? 'true' : 'false');
     setBiometricEnabledState(enabled);
   }, []);
 
   const unlockWithBiometrics = useCallback(async () => {
+    if (Platform.OS === 'web') return false;
     const res = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock Romeo Farmstay Admin',
+      promptMessage: 'Unlock Roamio Farmstay Admin',
     });
     if (res.success) {
       setIsLockedByBiometrics(false);

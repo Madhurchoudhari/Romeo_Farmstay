@@ -111,6 +111,11 @@ export const CURATED_COLLECTIONS = [
 
 export const POPULAR_DESTINATIONS = [
   {
+    city: 'Chhatrapati Sambhajinagar',
+    tagline: 'Historic city · Farm escapes minutes away',
+    image: '/assets/images/farm-living-deck.jpg',
+  },
+  {
     city: 'Lonavala',
     tagline: '2 hrs from Mumbai · Misty Sahyadri ridges',
     image: '/assets/images/farm-living-deck.jpg',
@@ -135,11 +140,6 @@ export const POPULAR_DESTINATIONS = [
     tagline: 'Table-land plateaus · Starlit bonfire nights',
     image: '/assets/images/farm-bonfire-evening.jpg',
   },
-  {
-    city: 'Coorg',
-    tagline: 'Coffee-estate trails · Tropical timber homes',
-    image: '/assets/images/villa-hero.jpg',
-  },
 ] as const;
 
 export const GUEST_STORIES = [
@@ -160,5 +160,41 @@ export const GUEST_STORIES = [
       'Our golden retriever had an entire walled lawn to himself, and the host caretaker served fresh farm breakfast poolside. Zero hidden surprises.',
     author: 'Meera & Siddharth K.',
     stay: 'Stayed in Alibaug · 4 guests',
+  },
+  {
+    quote:
+      'Kasturi in Sambhajinagar was exactly as pictured—lush lawns, a sparkling pool, and staff who remembered our names by the second day.',
+    author: 'Priya Nair',
+    stay: 'Stayed in Chhatrapati Sambhajinagar · 6 guests',
+  },
+  {
+    quote:
+      'We booked Sukh for my sister’s wedding haldi. Ten people, one farmhouse, zero chaos—the bonfire courtyard was pure magic at night.',
+    author: 'Imran Sheikh',
+    stay: 'Stayed in Chhatrapati Sambhajinagar · 10 guests',
+  },
+  {
+    quote:
+      'Shanti is the calmest place we’ve ever stayed. Orchard views, quiet mornings, and a checkout process that took less than a minute.',
+    author: 'Farah Khan',
+    stay: 'Stayed in Chhatrapati Sambhajinagar · 4 guests',
+  },
+  {
+    quote:
+      'The real-time availability check saved us—our dates showed booked on two other sites, but Roamio had it locked instantly. Booked in four minutes.',
+    author: 'Arjun & Diya Patel',
+    stay: 'Stayed in Lonavala · 5 guests',
+  },
+  {
+    quote:
+      'Rainy weekend, indoor games, warm chai by the fire pit. The farmhouse felt like it was built for exactly this kind of escape.',
+    author: 'Vikram Joshi',
+    stay: 'Stayed in Karjat · 7 guests',
+  },
+  {
+    quote:
+      'As a first-time booker I was nervous about hidden charges. The price breakup showed everything—taxes, extras, cancellation terms—before I paid a rupee.',
+    author: 'Sneha Kulkarni',
+    stay: 'Stayed in Chhatrapati Sambhajinagar · 3 guests',
   },
 ] as const;

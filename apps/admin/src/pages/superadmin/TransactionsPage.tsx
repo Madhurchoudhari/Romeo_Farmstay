@@ -83,9 +83,9 @@ export function SuperAdminTransactionsPage() {
         ) : filtered.data.length === 0 ? (
           <p className="text-sm text-ink-muted">No transactions found.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase text-ink-muted">
+              <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                 <tr>
                   <th className="py-2">Booking</th>
                   <th className="py-2">Farmhouse</th>

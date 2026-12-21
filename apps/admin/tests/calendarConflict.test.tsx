@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookingMode, RoleName } from '@romeo/shared';
+import { BookingMode, PermissionKey, RoleName } from '@romeo/shared';
 import * as AuthMod from '../src/auth/AuthContext.js';
 import { ToastProvider } from '../src/components/ui/Toast.js';
 import { api, ApiClientError } from '../src/lib/apiClient.js';
@@ -18,6 +18,7 @@ describe('CalendarPage conflict handling', () => {
         phone: null,
         fullName: 'Admin',
         roles: [RoleName.FARMHOUSE_ADMIN],
+        permissions: Object.values(PermissionKey).map(String),
       },
       isAuthenticated: true,
       isInitializing: false,
@@ -31,6 +32,8 @@ describe('CalendarPage conflict handling', () => {
         city: 'Lonavala',
         state: 'Maharashtra',
         pincode: null,
+        latitude: null,
+        longitude: null,
         contactPhone: null,
         contactEmail: null,
         timezone: 'Asia/Kolkata',
@@ -39,6 +42,15 @@ describe('CalendarPage conflict handling', () => {
         baseGuests: 6,
         bedrooms: 4,
         bathrooms: 4,
+        beds: 0,
+        propertyType: null,
+        highlights: null,
+        foodInfo: null,
+        hostInfo: null,
+        locationInfo: null,
+        bestFor: null,
+        seasonalTag: null,
+        faqs: null,
         checkInTime: '14:00',
         checkOutTime: '11:00',
         minNights: 1,
@@ -52,6 +64,7 @@ describe('CalendarPage conflict handling', () => {
       },
       setActiveFarmhouseId: vi.fn(),
       hasRole: () => true,
+      hasPermission: () => true,
       login: vi.fn(),
       logout: vi.fn(),
     });

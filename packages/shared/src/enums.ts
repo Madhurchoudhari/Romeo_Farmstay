@@ -14,6 +14,8 @@ export enum PermissionKey {
   ADMIN_CREATE = 'admin:create',
   ADMIN_ASSIGN = 'admin:assign',
   ADMIN_UPDATE_STATUS = 'admin:update_status',
+  ADMIN_UPDATE = 'admin:update',
+  ADMIN_DELETE = 'admin:delete',
   BOOKING_VIEW_ANY = 'booking:view_any',
   BOOKING_VIEW_OWN_FARMHOUSE = 'booking:view_own_farmhouse',
   BOOKING_VIEW_OWN_CUSTOMER = 'booking:view_own_customer',
@@ -26,10 +28,15 @@ export enum PermissionKey {
   BOOKING_CANCEL_OWN_CUSTOMER = 'booking:cancel_own_customer',
   BOOKING_CANCEL_OWN_FARMHOUSE = 'booking:cancel_own_farmhouse',
   BOOKING_CHECKIN_OUT_OWN = 'booking:checkin_out_own',
+  BOOKING_CREATE_MANUAL = 'booking:create_manual',
   PAYMENT_OFFLINE_RECORD_OWN = 'payment:offline_record_own',
   REFUND_REQUEST_OWN = 'refund:request_own',
   REFUND_INITIATE_ANY = 'refund:initiate_any',
   SETTINGS_MANAGE = 'settings:manage',
+  STAFF_MANAGE = 'staff:manage',
+  SETTLEMENT_MANAGE = 'settlement:manage',
+  PAYMENT_LINK_MANAGE = 'payment:link_manage',
+  CHAT_USE = 'chat:use',
 }
 
 export enum BookingState {
@@ -82,6 +89,12 @@ export enum HoldStatus {
   EXPIRED = 'EXPIRED',
   CONVERTED = 'CONVERTED',
 }
+
+export const BookingKind = {
+  OVERNIGHT: 'OVERNIGHT',
+  DAY_USE: 'DAY_USE',
+} as const;
+export type BookingKind = (typeof BookingKind)[keyof typeof BookingKind];
 
 export enum PriceRuleType {
   BASE = 'BASE',
@@ -156,6 +169,7 @@ export enum NotificationTemplate {
   PAYMENT_FAILED = 'PAYMENT_FAILED',
   BOOKING_CANCELLED = 'BOOKING_CANCELLED',
   REFUND_UPDATE = 'REFUND_UPDATE',
+  CHAT_MESSAGE = 'CHAT_MESSAGE',
 }
 
 export enum DevicePlatform {

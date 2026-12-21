@@ -165,7 +165,18 @@ export class WebhookService {
       include: { booking: { include: { farmhouse: true } } },
     });
     if (!order) {
-      logger.warn({ orderId: payment.order_id }, 'Webhook order not found');
+      // Payment-link orders have no PaymentOrder row — try the link table
+      const { PaymentLinkService } = await import('./paymentLink.service.js');
+      const handled = await PaymentLinkService.markPaidFromWebhook({
+        gatewayOrderId: payment.order_id,
+        gatewayPaymentId: payment.id,
+        amountPaise: payment.amount,
+        currency: payment.currency,
+        method: payment.method,
+      });
+      if (!handled) {
+        logger.warn({ orderId: payment.order_id }, 'Webhook order not found');
+      }
       return;
     }
 

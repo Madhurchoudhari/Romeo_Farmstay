@@ -64,7 +64,7 @@ export function buildIcsContent(params: {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Romeo Farmstay//Booking//EN',
+    'PRODID:-//Roamio Farmstay//Booking//EN',
     'BEGIN:VEVENT',
     `UID:${params.referenceCode}@romeofarmstay.local`,
     `DTSTART;VALUE=DATE:${dtStart}`,

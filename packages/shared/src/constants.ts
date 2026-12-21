@@ -27,4 +27,7 @@ export const SETTING_KEYS = {
   SUBSCRIPTION_GRACE_DAYS: 'subscription.grace_days',
   SUBSCRIPTION_REQUIRED_FOR_LISTING: 'subscription.required_for_listing',
   NOTIFICATION_CHANNELS: 'notifications.channels',
+  SUPPORT_PHONE: 'support.phone',
+  WEBSITE_CONTENT: 'website.content',
+  SETTLEMENT_COMMISSION_PERCENT: 'settlement.commission_percent',
 } as const;

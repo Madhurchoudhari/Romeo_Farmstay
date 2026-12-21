@@ -28,6 +28,7 @@ const TEMPLATE_SUBJECTS: Record<NotificationTemplate, string> = {
   PAYMENT_FAILED: 'Payment failed',
   BOOKING_CANCELLED: 'Booking cancelled',
   REFUND_UPDATE: 'Refund update',
+  CHAT_MESSAGE: 'New message',
 };
 
 const escapeHtml = (value: unknown): string =>
@@ -56,7 +57,7 @@ export function renderTemplatedEmail(
         `<tr><td style="padding:4px 12px 4px 0;color:#5c6b63">${escapeHtml(k)}</td><td style="padding:4px 0"><strong>${escapeHtml(v)}</strong></td></tr>`
     )
     .join('');
-  const html = `<div style="font-family:system-ui,sans-serif;max-width:520px"><h2 style="color:#1f6b4a">${escapeHtml(subject)}</h2><table>${htmlRows}</table><p style="color:#5c6b63;font-size:12px">Romeo Farmstay</p></div>`;
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:520px"><h2 style="color:#1f6b4a">${escapeHtml(subject)}</h2><table>${htmlRows}</table><p style="color:#5c6b63;font-size:12px">Roamio Farmstay</p></div>`;
   return { subject, text, html };
 }
 

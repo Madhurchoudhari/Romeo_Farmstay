@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Card, Skeleton } from '../../components/ui/Primitives.js';
 import { api } from '../../lib/apiClient.js';
-import { formatInrFromPaise } from '../../lib/format.js';
+import { formatDateInTimezone, formatInrFromPaise } from '../../lib/format.js';
 
 export function SuperAdminDashboardPage() {
   const { data, isLoading, isError } = useQuery({
@@ -10,6 +10,13 @@ export function SuperAdminDashboardPage() {
     queryFn: () => api.getSuperAdminDashboard().then((r) => r.data),
     refetchInterval: 60_000,
   });
+
+  const errorsQuery = useQuery({
+    queryKey: ['superadmin-error-logs-preview'],
+    queryFn: () => api.listErrorLogs(),
+    refetchInterval: 60_000,
+  });
+  const recentErrors = (errorsQuery.data?.data ?? []).slice(0, 5);
 
   if (isLoading) {
     return (
@@ -58,9 +65,9 @@ export function SuperAdminDashboardPage() {
             View all
           </Link>
         </div>
-        <div className="mt-3 overflow-x-auto">
+        <div className="mt-3 max-h-[65vh] overflow-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-border text-xs uppercase text-ink-muted">
+            <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
               <tr>
                 <th className="py-2">Reference</th>
                 <th className="py-2">Farmhouse</th>
@@ -90,6 +97,41 @@ export function SuperAdminDashboardPage() {
             </tbody>
           </table>
         </div>
+      </Card>
+
+      <Card>
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-lg font-semibold text-ink">Recent application errors</h2>
+          <Link to="/superadmin/support" className="text-xs font-semibold text-primary underline">
+            View support &amp; logs
+          </Link>
+        </div>
+        {recentErrors.length === 0 ? (
+          <p className="mt-3 text-sm text-ink-muted">No errors recorded — everything is running smoothly.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border text-xs uppercase text-ink-muted">
+                <tr>
+                  <th className="py-2">Time</th>
+                  <th className="py-2">Endpoint</th>
+                  <th className="py-2">Error</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {recentErrors.map((e) => (
+                  <tr key={e.id}>
+                    <td className="py-2 text-xs text-ink-muted">{formatDateInTimezone(e.createdAt)}</td>
+                    <td className="py-2 font-mono text-xs text-ink-muted">
+                      {e.method ?? ''} {e.path ?? ''}
+                    </td>
+                    <td className="max-w-[420px] truncate py-2 text-xs text-rose-700">{e.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

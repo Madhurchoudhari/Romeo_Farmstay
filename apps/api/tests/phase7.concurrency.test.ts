@@ -36,9 +36,9 @@ describe('Romeo Farmstay - Phase 7 Concurrency, Race Conditions & Timezone Bound
     resetOtpStoresForTest();
 
     const [superRole, fhRole, custRole] = await Promise.all([
-      prisma.role.findUniqueOrThrow({ where: { name: RoleName.SUPER_ADMIN } }),
-      prisma.role.findUniqueOrThrow({ where: { name: RoleName.FARMHOUSE_ADMIN } }),
-      prisma.role.findUniqueOrThrow({ where: { name: RoleName.CUSTOMER } }),
+      prisma.role.findFirstOrThrow({ where: { name: RoleName.SUPER_ADMIN, farmhouseId: null } }),
+      prisma.role.findFirstOrThrow({ where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null } }),
+      prisma.role.findFirstOrThrow({ where: { name: RoleName.CUSTOMER, farmhouseId: null } }),
     ]);
 
     const passwordHash = await hashPassword('StrongPass@123');

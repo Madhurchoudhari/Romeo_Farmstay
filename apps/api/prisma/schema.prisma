@@ -11,12 +11,6 @@ datasource db {
 // ENUMS (aligned with docs/SRS.md)
 // ============================================================================
 
-enum RoleName {
-  SUPER_ADMIN
-  FARMHOUSE_ADMIN
-  CUSTOMER
-}
-
 enum BookingMode {
   INSTANT
   REQUEST_TO_BOOK
@@ -66,6 +60,11 @@ enum HoldStatus {
   RELEASED
   EXPIRED
   CONVERTED
+}
+
+enum BookingKind {
+  OVERNIGHT
+  DAY_USE
 }
 
 enum PriceRuleType {
@@ -140,19 +139,28 @@ model User {
   bookingStatusChanges BookingStatusHistory[]
   auditLogs            AuditLog[]
   deviceTokens         DeviceToken[]
+  reportedTickets      SupportTicket[]         @relation("TicketReporter")
+  createdPaymentLinks  PaymentLink[]
+  conversationsA       Conversation[]           @relation("ConvUserA")
+  conversationsB       Conversation[]           @relation("ConvUserB")
+  chatMessages         ChatMessage[]
 
   @@map("users")
 }
 
 model Role {
   id          String   @id @default(uuid()) @db.Uuid
-  name        RoleName @unique
+  name        String   @db.VarChar(64)
   description String?  @db.VarChar(255)
+  farmhouseId String?  @map("farmhouse_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  farmhouse       Farmhouse?       @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
   userRoles       UserRole[]
   rolePermissions RolePermission[]
 
+  @@unique([farmhouseId, name])
+  @@index([farmhouseId])
   @@map("roles")
 }
 
@@ -277,6 +285,15 @@ model Farmhouse {
   baseGuests   Int?        @map("base_guests")
   bedrooms     Int         @default(1)
   bathrooms    Int         @default(1)
+  beds         Int         @default(0)
+  propertyType String?     @map("property_type") @db.VarChar(30)
+  highlights   Json?
+  foodInfo     Json?       @map("food_info")
+  hostInfo     Json?       @map("host_info")
+  locationInfo Json?       @map("location_info")
+  bestFor      Json?       @map("best_for")
+  seasonalTag  String?     @map("seasonal_tag") @db.VarChar(60)
+  faqs         Json?
   checkInTime           String      @default("14:00") @map("check_in_time") @db.VarChar(5)
   checkOutTime          String      @default("11:00") @map("check_out_time") @db.VarChar(5)
   minNights             Int         @default(1) @map("min_nights")
@@ -302,6 +319,11 @@ model Farmhouse {
   settings         Setting[]
   addOns           AddOn[]
   coupons          Coupon[]
+  supportTickets   SupportTicket[]
+  dayUseSlots      DayUseSlot[]
+  staffRoles       Role[]
+  settlements      Settlement[]
+  paymentLinks     PaymentLink[]
 
   @@index([isActive, isPublished])
   @@index([isActive, isPublished, locationId, maxGuests])
@@ -456,6 +478,7 @@ model InventoryHold {
   checkOut       DateTime                  @map("check_out") @db.Date
   stayRange      Unsupported("daterange")? @map("stay_range")
   guestCount     Int                       @map("guest_count")
+  bookingKind    BookingKind               @default(OVERNIGHT) @map("booking_kind")
   status         HoldStatus                @default(ACTIVE)
   expiresAt      DateTime                  @map("expires_at") @db.Timestamptz(6)
   idempotencyKey String?                   @unique @map("idempotency_key") @db.VarChar(128)
@@ -463,9 +486,10 @@ model InventoryHold {
   createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
-  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  farmhouse Farmhouse    @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   booking   Booking?
+  slotUsages SlotUsage[]
 
   @@index([status, expiresAt])
   @@index([farmhouseId, status])
@@ -482,9 +506,11 @@ model Booking {
   checkOut       DateTime                 @map("check_out") @db.Date
   stayRange      Unsupported("daterange")? @map("stay_range")
   guestCount     Int                      @map("guest_count")
+  bookingKind    BookingKind              @default(OVERNIGHT) @map("booking_kind")
   bookingState       BookingState             @map("booking_state")
   paymentState       PaymentState             @default(NOT_STARTED) @map("payment_state")
   bookingMode        BookingMode              @default(INSTANT) @map("booking_mode")
+  isManual           Boolean                  @default(false) @map("is_manual")
   currency           String                   @default("INR") @db.VarChar(3)
   totalPaise         Int                      @map("total_paise")
   amountDueNow       Int                      @map("amount_due_now")
@@ -512,11 +538,51 @@ model Booking {
   transactions  PaymentTransaction[]
   refunds       Refund[]
   notifications NotificationOutbox[]
+  slotUsages    SlotUsage[]
+  settlement    Settlement?
+  paymentLinks  PaymentLink[]
 
   @@index([farmhouseId, bookingState])
   @@index([customerId, createdAt])
   @@index([bookingState, expiresAt])
   @@map("bookings")
+}
+
+model DayUseSlot {
+  id          String   @id @default(uuid()) @db.Uuid
+  farmhouseId String   @map("farmhouse_id") @db.Uuid
+  name        String   @db.VarChar(80)
+  startTime   String   @map("start_time") @db.VarChar(5)
+  endTime     String   @map("end_time") @db.VarChar(5)
+  pricePaise  Int      @map("price_paise")
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse    @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+  usages    SlotUsage[]
+
+  @@index([farmhouseId, isActive])
+  @@map("day_use_slots")
+}
+
+model SlotUsage {
+  id         String   @id @default(uuid()) @db.Uuid
+  slotId     String   @map("slot_id") @db.Uuid
+  usageDate  DateTime @map("usage_date") @db.Date
+  bookingId  String?  @map("booking_id") @db.Uuid
+  holdId     String?  @map("hold_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  slot    DayUseSlot     @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  booking Booking?       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  hold    InventoryHold? @relation(fields: [holdId], references: [id], onDelete: Cascade)
+
+  @@index([slotId, usageDate])
+  @@index([bookingId])
+  @@index([holdId])
+  @@map("slot_usages")
 }
 
 model BookingStatusHistory {
@@ -533,6 +599,34 @@ model BookingStatusHistory {
 
   @@index([bookingId, createdAt])
   @@map("booking_status_history")
+}
+
+// ============================================================================
+// 5. SETTLEMENTS (superadmin collects from customer, pays net to farmhouse)
+// ============================================================================
+
+model Settlement {
+  id                String   @id @default(uuid()) @db.Uuid
+  bookingId         String   @unique @map("booking_id") @db.Uuid
+  farmhouseId       String   @map("farmhouse_id") @db.Uuid
+  grossPaise        Int      @map("gross_paise")
+  commissionPaise   Int      @map("commission_paise")
+  netPaise          Int      @map("net_paise")
+  commissionPercent Decimal? @map("commission_percent") @db.Decimal(5, 2)
+  method            String?  @db.VarChar(40)
+  reference         String?  @db.VarChar(128)
+  notes             String?  @db.VarChar(500)
+  settledById       String?  @map("settled_by_id") @db.Uuid
+  settledAt         DateTime @default(now()) @map("settled_at") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Restrict)
+
+  @@index([farmhouseId, settledAt])
+  @@index([settledAt])
+  @@map("settlements")
 }
 
 // ============================================================================
@@ -583,6 +677,34 @@ model PaymentTransaction {
   @@index([paymentOrderId])
   @@index([bookingId])
   @@map("payment_transactions")
+}
+
+model PaymentLink {
+  id             String    @id @default(uuid()) @db.Uuid
+  token          String    @unique @db.VarChar(64)
+  farmhouseId    String    @map("farmhouse_id") @db.Uuid
+  bookingId      String?   @map("booking_id") @db.Uuid
+  createdById    String    @map("created_by_id") @db.Uuid
+  amountPaise    Int       @map("amount_paise")
+  currency       String    @default("INR") @db.VarChar(3)
+  note           String?   @db.VarChar(200)
+  guestName      String?   @map("guest_name") @db.VarChar(120)
+  guestPhone     String?   @map("guest_phone") @db.VarChar(20)
+  status         String    @default("ACTIVE") @db.VarChar(20)
+  gatewayOrderId String?   @unique @map("gateway_order_id") @db.VarChar(128)
+  gatewayPaymentId String? @map("gateway_payment_id") @db.VarChar(128)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  paidAt         DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  farmhouse Farmhouse @relation(fields: [farmhouseId], references: [id], onDelete: Cascade)
+  booking   Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  creator   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([farmhouseId, status, createdAt])
+  @@index([createdById])
+  @@map("payment_links")
 }
 
 model PaymentWebhookEvent {
@@ -638,6 +760,7 @@ model NotificationOutbox {
   maxAttempts      Int                @default(5) @map("max_attempts")
   lastError        String?            @map("last_error") @db.Text
   sentAt           DateTime?          @map("sent_at") @db.Timestamptz(6)
+  readAt           DateTime?          @map("read_at") @db.Timestamptz(6)
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -706,4 +829,101 @@ model Setting {
   @@unique([scope, farmhouseId, key])
   @@index([key])
   @@map("settings")
+}
+
+// ============================================================================
+// 6. SUPPORT TICKETS & ERROR LOGS
+// ============================================================================
+
+enum SupportTicketCategory {
+  BOOKING
+  PAYMENT
+  FARMHOUSE
+  ACCOUNT
+  OTHER
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+model SupportTicket {
+  id             String                 @id @default(uuid()) @db.Uuid
+  referenceCode  String                 @unique @map("reference_code") @db.VarChar(20)
+  userId         String?                @map("user_id") @db.Uuid
+  reporterName   String?                @map("reporter_name") @db.VarChar(120)
+  reporterPhone  String?                @map("reporter_phone") @db.VarChar(20)
+  reporterEmail  String?                @map("reporter_email") @db.VarChar(255)
+  farmhouseId    String?                @map("farmhouse_id") @db.Uuid
+  category       SupportTicketCategory
+  subject        String                 @db.VarChar(200)
+  message        String                 @db.Text
+  status         SupportTicketStatus    @default(OPEN)
+  resolutionNote String?                @map("resolution_note") @db.Text
+  resolvedAt     DateTime?              @map("resolved_at") @db.Timestamptz(6)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  reporter  User?      @relation("TicketReporter", fields: [userId], references: [id], onDelete: SetNull)
+  farmhouse Farmhouse? @relation(fields: [farmhouseId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId])
+  @@map("support_tickets")
+}
+
+model ErrorLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  correlationId String?  @map("correlation_id") @db.VarChar(128)
+  method        String?  @db.VarChar(10)
+  path          String?  @db.VarChar(500)
+  statusCode    Int?     @map("status_code")
+  message       String   @db.Text
+  stack         String?  @db.Text
+  userId        String?  @map("user_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("error_logs")
+}
+
+// ============================================================================
+// CHAT (farmhouse admin <-> superadmin realtime messaging)
+// ============================================================================
+
+model Conversation {
+  id            String    @id @default(uuid()) @db.Uuid
+  userAId       String    @map("user_a_id") @db.Uuid
+  userBId       String    @map("user_b_id") @db.Uuid
+  lastMessageAt DateTime? @map("last_message_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userA    User          @relation("ConvUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB    User          @relation("ConvUserB", fields: [userBId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@unique([userAId, userBId])
+  @@index([lastMessageAt])
+  @@map("conversations")
+}
+
+model ChatMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  senderId       String   @map("sender_id") @db.Uuid
+  body           String?  @db.Text
+  attachmentUrl  String?  @map("attachment_url") @db.VarChar(600)
+  attachmentType String?  @map("attachment_type") @db.VarChar(20)
+  attachmentName String?  @map("attachment_name") @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
 }

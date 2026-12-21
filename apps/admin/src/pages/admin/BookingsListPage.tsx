@@ -1,15 +1,24 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { BookingState, PaymentState } from '@romeo/shared';
+import { BookingState, PaymentState, PermissionKey } from '@romeo/shared';
 import { useAuth } from '../../auth/AuthContext.js';
 import { BookingStatusChip, PaymentStatusChip } from '../../components/bookings/StatusChip.js';
+import { ManualBookingModal, type CreatedPaymentLinkInfo, type ManualBookingInput } from '../../components/bookings/ManualBookingModal.js';
 import { Button, Card, EmptyState, Input, Select, Skeleton } from '../../components/ui/Primitives.js';
 import { api } from '../../lib/apiClient.js';
 import { formatDateRange, formatInrFromPaise } from '../../lib/format.js';
 import { BOOKING_STATE_MAP, PAYMENT_STATE_MAP } from '../../lib/statusMaps.js';
 
+const WEB_BASE =
+  (import.meta.env.VITE_WEB_URL as string | undefined) ||
+  `${window.location.protocol}//${window.location.hostname}:3000`;
+
 export function BookingsListPage() {
-  const { activeFarmhouse } = useAuth();
+  const { activeFarmhouse, assignedFarmhouses, hasPermission } = useAuth();
+  const queryClient = useQueryClient();
+  const [manualOpen, setManualOpen] = useState(false);
+  const [createdLink, setCreatedLink] = useState<CreatedPaymentLinkInfo | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const page = Number(searchParams.get('page') ?? '1');
@@ -48,16 +57,57 @@ export function BookingsListPage() {
       }),
   });
 
+  const canCreateManual = hasPermission(PermissionKey.BOOKING_CREATE_MANUAL);
+
+  const manualMutation = useMutation({
+    mutationFn: async (input: ManualBookingInput) => {
+      const { paymentLink, ...bookingInput } = input;
+      const bookingRes = await api.createManualBooking(bookingInput);
+      const booking = bookingRes.data;
+      if (!paymentLink) return { booking, link: null };
+      const linkRes = await api.createPaymentLink('admin', {
+        farmhouseId: input.farmhouseId,
+        bookingId: booking.id,
+        amountRupees: paymentLink.amountRupees,
+        note: `Booking ${booking.referenceCode}`,
+        guestName: input.customerName,
+        guestPhone: input.customerPhone,
+        expiresInHours: paymentLink.expiresInHours,
+      });
+      return { booking, link: linkRes.data };
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['payment-links', 'admin'] });
+      if (result.link) {
+        setCreatedLink({
+          url: `${WEB_BASE}/pay/${result.link.token}`,
+          amountRupees: result.link.amountPaise / 100,
+          bookingReference: result.booking.referenceCode,
+        });
+      } else {
+        setManualOpen(false);
+      }
+    },
+  });
+
   const timezone = activeFarmhouse?.timezone ?? 'Asia/Kolkata';
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-serif text-2xl font-bold text-ink">Bookings</h1>
-        <p className="text-sm text-ink-muted">
-          Manage reservations, requests, check-ins, and payments for{' '}
-          {activeFarmhouse ? activeFarmhouse.name : 'your assigned farmhouses'}.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-serif text-2xl font-bold text-ink">Bookings</h1>
+          <p className="text-sm text-ink-muted">
+            Manage reservations, requests, check-ins, and payments for{' '}
+            {activeFarmhouse ? activeFarmhouse.name : 'your assigned farmhouses'}.
+          </p>
+        </div>
+        {canCreateManual && (
+          <Button onClick={() => setManualOpen(true)}>+ Manual / Walk-in Booking</Button>
+        )}
       </div>
 
       <Card>
@@ -148,9 +198,9 @@ export function BookingsListPage() {
         />
       ) : (
         <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
+          <div className="max-h-[65vh] overflow-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-border bg-cream/60 text-xs uppercase text-ink-muted">
+              <thead className="sticky top-0 z-10 border-b border-border bg-surface text-xs uppercase text-ink-muted">
                 <tr>
                   <th className="px-4 py-3">Reference</th>
                   <th className="px-4 py-3">Guest</th>
@@ -168,6 +218,11 @@ export function BookingsListPage() {
                       <Link to={`/admin/bookings/${b.id}`} className="hover:underline">
                         {b.referenceCode}
                       </Link>
+                      {b.isManual && (
+                        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800">
+                          Walk-in
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-ink">
@@ -228,6 +283,21 @@ export function BookingsListPage() {
           </div>
         </Card>
       )}
+
+      <ManualBookingModal
+        open={manualOpen}
+        farmhouses={assignedFarmhouses}
+        defaultFarmhouseId={activeFarmhouse?.id ?? ''}
+        isPending={manualMutation.isPending}
+        error={manualMutation.error instanceof Error ? manualMutation.error.message : ''}
+        createdLink={createdLink}
+        onSubmit={(input) => manualMutation.mutate(input)}
+        onClose={() => {
+          setManualOpen(false);
+          setCreatedLink(null);
+          manualMutation.reset();
+        }}
+      />
     </div>
   );
 }

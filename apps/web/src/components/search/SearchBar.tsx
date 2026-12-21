@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Calendar, MapPin, Search, Users } from 'lucide-react';
 import { addDaysIso, diffNights, getTodayIsoInTimezone } from '@/lib/format';
 import { loadSearchState, saveSearchState } from '@/lib/storage';
+import { SingleDatePicker } from '@/components/ui/SingleDatePicker';
 
 interface SearchBarProps {
   initialLocation?: string;
@@ -49,6 +50,7 @@ export function SearchBar({
   const [checkOut, setCheckOut] = useState(isoToDmY(initialCheckOut ?? addDaysIso(today, 4)));
   const [guests, setGuests] = useState<number>(initialGuests ?? 4);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const checkInIso = dmyToIso(checkIn);
   const checkOutIso = dmyToIso(checkOut);
@@ -67,6 +69,7 @@ export function SearchBar({
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!checkInIso || !checkOutIso) {
       setError('Please enter valid dates in dd-mm-yyyy format.');
       return;
@@ -89,6 +92,7 @@ export function SearchBar({
     }
 
     setError('');
+    setSubmitting(true);
     saveSearchState({ location: location.trim(), check_in: checkInIso, check_out: checkOutIso, guests });
 
     const qs = new URLSearchParams({
@@ -134,24 +138,37 @@ export function SearchBar({
             <Calendar className="h-3.5 w-3.5 text-primary" />
             Check-in
           </label>
-          <input
-            id="search-checkin"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="dd-mm-yyyy"
-            maxLength={10}
-            value={checkIn}
-            onChange={(e) => {
-              const nextIn = maskDateInput(e.target.value);
-              setCheckIn(nextIn);
-              const nextInIso = dmyToIso(nextIn);
-              if (nextInIso && checkOutIso && checkOutIso <= nextInIso) {
-                setCheckOut(isoToDmY(addDaysIso(nextInIso, Math.max(1, minNightsHint))));
-              }
-            }}
-            className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
-          />
+          <div className="flex gap-2">
+            <input
+              id="search-checkin"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="dd-mm-yyyy"
+              maxLength={10}
+              value={checkIn}
+              onChange={(e) => {
+                const nextIn = maskDateInput(e.target.value);
+                setCheckIn(nextIn);
+                const nextInIso = dmyToIso(nextIn);
+                if (nextInIso && checkOutIso && checkOutIso <= nextInIso) {
+                  setCheckOut(isoToDmY(addDaysIso(nextInIso, Math.max(1, minNightsHint))));
+                }
+              }}
+              className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
+            />
+            <SingleDatePicker
+              value={checkInIso}
+              minDate={today}
+              maxDate={maxDate}
+              onChange={(iso) => {
+                setCheckIn(isoToDmY(iso));
+                if (checkOutIso && checkOutIso <= iso) {
+                  setCheckOut(isoToDmY(addDaysIso(iso, Math.max(1, minNightsHint))));
+                }
+              }}
+            />
+          </div>
         </div>
 
         <div>
@@ -162,17 +179,25 @@ export function SearchBar({
             <Calendar className="h-3.5 w-3.5 text-primary" />
             Check-out
           </label>
-          <input
-            id="search-checkout"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="dd-mm-yyyy"
-            maxLength={10}
-            value={checkOut}
-            onChange={(e) => setCheckOut(maskDateInput(e.target.value))}
-            className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
-          />
+          <div className="flex gap-2">
+            <input
+              id="search-checkout"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="dd-mm-yyyy"
+              maxLength={10}
+              value={checkOut}
+              onChange={(e) => setCheckOut(maskDateInput(e.target.value))}
+              className="w-full rounded-lg border border-border bg-cream/60 px-3 py-2.5 text-sm text-ink transition focus:border-primary"
+            />
+            <SingleDatePicker
+              value={checkOutIso}
+              minDate={checkInIso || today}
+              maxDate={maxDate}
+              onChange={(iso) => setCheckOut(isoToDmY(iso))}
+            />
+          </div>
         </div>
 
         <div>
@@ -197,7 +222,12 @@ export function SearchBar({
         <div className="flex items-end">
           <button
             type="submit"
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition-all duration-250 hover:-translate-y-0.5 hover:bg-primary-hover hover:shadow-md"
+            disabled={submitting}
+            className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold shadow-sm transition-all duration-250 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-70 ${
+              submitting
+                ? 'bg-[#8FAE91] text-[#1B3829]'
+                : 'bg-[#1B3829] text-white hover:bg-[#234735] active:bg-[#8FAE91] active:text-[#1B3829]'
+            }`}
           >
             <Search className="h-4 w-4" />
             Search

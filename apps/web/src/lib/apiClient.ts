@@ -1,4 +1,5 @@
 import type {
+  BookingKind,
   BookingState,
   CancelBookingInput,
   CheckoutInput,
@@ -6,10 +7,12 @@ import type {
   OtpRequestInput,
   OtpVerifyInput,
   PaginatedResult,
+  FarmhouseCalendar,
   PaymentState,
   PublicFarmhouseDetail,
   QuoteBreakdown,
   SearchFarmhouseItem,
+  SlotUsageInput,
 } from '@romeo/shared';
 
 export class WebApiError extends Error {
@@ -70,7 +73,26 @@ export interface CheckoutApiResult {
   total_paise: number;
   currency: string;
   expires_at: string | null;
-  razorpayOrder: { id: string; amount: number; currency: string } | null;
+  razorpayOrder: {
+    id: string;
+    amount: number;
+    currency: string;
+    paymentSessionId?: string;
+    mode?: string;
+  } | null;
+}
+
+export interface PaymentLinkPublicView {
+  token: string;
+  status: string;
+  amountPaise: number;
+  currency: string;
+  note: string | null;
+  guestName: string | null;
+  expiresAt: string;
+  paidAt: string | null;
+  farmhouse: { name: string; slug: string; city: string | null };
+  bookingReference: string | null;
 }
 
 export interface BookingStatusApiResult {
@@ -150,6 +172,49 @@ export const webApi = {
     );
   },
 
+  getPaymentLink(token: string) {
+    return fetchApi<{ data: PaymentLinkPublicView }>(
+      `/public/payment-links/${encodeURIComponent(token)}`
+    );
+  },
+
+  payPaymentLink(token: string) {
+    return fetchApi<{
+      data: {
+        orderId: string;
+        amount: number;
+        currency: string;
+        paymentSessionId?: string;
+        mode?: string;
+      };
+    }>(`/public/payment-links/${encodeURIComponent(token)}/pay`, { method: 'POST' });
+  },
+
+  devPayPaymentLink(token: string) {
+    return fetchApi<{ data: PaymentLinkPublicView }>(
+      `/public/payment-links/${encodeURIComponent(token)}/dev-pay`,
+      { method: 'POST' }
+    );
+  },
+
+  getPublicConfig() {
+    return fetchApi<{ data: { supportPhone: string | null } }>('/public/config');
+  },
+
+  getPublicContent() {
+    return fetchApi<{ data: import('@romeo/shared').WebsiteContent }>('/public/content');
+  },
+
+  getFarmhouseCalendar(farmhouseId: string, from?: string, to?: string) {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return fetchApi<{ data: FarmhouseCalendar }>(
+      `/public/farmhouses/${farmhouseId}/calendar${suffix}`
+    );
+  },
+
   getQuote(params: {
     farmhouseId: string;
     check_in: string;
@@ -170,6 +235,50 @@ export const webApi = {
         quote: QuoteBreakdown;
       };
     }>(`/public/farmhouses/${params.farmhouseId}/quote?${qs.toString()}`);
+  },
+
+  postQuote(input: {
+    farmhouseId: string;
+    checkIn: string;
+    checkOut: string;
+    guests: number;
+    couponCode?: string;
+    addOnIds?: string[];
+    bookingKind?: BookingKind;
+    slotUsages?: SlotUsageInput[];
+  }) {
+    return fetchApi<{
+      data: {
+        availability_status: string;
+        unavailable_reason: string | null;
+        quote: QuoteBreakdown;
+      };
+    }>(`/public/farmhouses/${input.farmhouseId}/quote`, {
+      method: 'POST',
+      body: JSON.stringify({
+        checkIn: input.checkIn,
+        checkOut: input.checkOut,
+        guests: input.guests,
+        couponCode: input.couponCode,
+        addOnIds: input.addOnIds ?? [],
+        bookingKind: input.bookingKind ?? 'OVERNIGHT',
+        slotUsages: input.slotUsages ?? [],
+      }),
+    });
+  },
+
+  submitSupportTicket(input: {
+    category: string;
+    subject: string;
+    message: string;
+    reporterName?: string;
+    reporterPhone?: string;
+    reporterEmail?: string;
+  }) {
+    return fetchApi<{ data: { id: string; referenceCode: string; status: string } }>(
+      '/public/support/tickets',
+      { method: 'POST', body: JSON.stringify(input) }
+    );
   },
 
   requestOtp(input: OtpRequestInput) {

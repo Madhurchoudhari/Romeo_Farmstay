@@ -3,6 +3,8 @@ import { DM_Sans, Playfair_Display } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { Footer, Header } from '@/components/layout/SiteChrome';
 import { Providers } from '@/components/Providers';
+import { webApi } from '@/lib/apiClient';
+import { DEFAULT_WEBSITE_CONTENT } from '@romeo/shared';
 import './globals.css';
 
 const playfair = Playfair_Display({
@@ -19,21 +21,29 @@ const dmSans = DM_Sans({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Romeo Farmstay — Private Nature Retreats & Luxury Farmhouses',
-    template: '%s | Romeo Farmstay',
+    default: 'Roamio Farmstay — Private Nature Retreats & Luxury Farmhouses',
+    template: '%s | Roamio Farmstay',
   },
   description:
     'Discover curated private farmhouses surrounded by greenery. Live availability, transparent INR pricing, and peaceful weekend getaways.',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  let footer = DEFAULT_WEBSITE_CONTENT.footer;
+  try {
+    const res = await webApi.getPublicContent();
+    footer = res.data.footer;
+  } catch {
+    // keep defaults
+  }
+
   return (
     <html lang="en" className={`${playfair.variable} ${dmSans.variable} scroll-smooth`}>
       <body className="flex min-h-screen flex-col overflow-x-hidden bg-cream text-ink antialiased">
         <Providers>
           <Header />
           <main className="flex-1">{children}</main>
-          <Footer />
+          <Footer tagline={footer.tagline} location={footer.location} />
         </Providers>
       </body>
     </html>

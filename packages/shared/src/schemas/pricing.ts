@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DiscountType, PriceRuleType } from '../enums.js';
+import { BookingKind, DiscountType, PriceRuleType } from '../enums.js';
 import { isoDateSchema, paginationQuerySchema, uuidSchema } from './common.js';
 
 export const createPriceRuleSchema = z.object({
@@ -46,6 +46,16 @@ export const updateFarmhouseBookingSettingsSchema = z
   })
   .strict();
 
+const timeOfDaySchema = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be in HH:MM 24-hour format');
+
+export const slotUsageInputSchema = z.object({
+  slotId: uuidSchema,
+  date: isoDateSchema,
+});
+
 export const createHoldV2Schema = z.object({
   farmhouseId: uuidSchema,
   checkIn: isoDateSchema,
@@ -54,7 +64,39 @@ export const createHoldV2Schema = z.object({
   couponCode: z.string().trim().min(1).max(64).optional(),
   addOnIds: z.array(uuidSchema).default([]),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
+  bookingKind: z.nativeEnum(BookingKind).optional(),
+  slotUsages: z.array(slotUsageInputSchema).max(60).optional(),
 });
+
+export const createDayUseSlotSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  startTime: timeOfDaySchema,
+  endTime: timeOfDaySchema,
+  pricePaise: z.number().int().min(0).max(100_000_000),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(10000).default(0),
+});
+
+export const updateDayUseSlotSchema = createDayUseSlotSchema.partial();
+
+export interface SlotUsageBreakdown {
+  slotId: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  date: string;
+  amountPaise: number;
+}
+
+export interface DayUseSlotInfo {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  pricePaise: number;
+  isActive: boolean;
+  sortOrder: number;
+}
 
 export interface NightlyRateBreakdown {
   date: string;
@@ -71,7 +113,10 @@ export interface QuoteBreakdown {
   guestCount: number;
   extraGuests: number;
   currency: string;
+  bookingKind: BookingKind;
   nightlyRates: NightlyRateBreakdown[];
+  slotUsages: SlotUsageBreakdown[];
+  dayUsePaise: number;
   accommodationPaise: number;
   extraGuestPaise: number;
   addOns: Array<{ id: string; name: string; amountPaise: number }>;
@@ -140,3 +185,6 @@ export type UpdateFarmhouseBookingSettingsInput = z.infer<
   typeof updateFarmhouseBookingSettingsSchema
 >;
 export type CreateHoldV2Input = z.infer<typeof createHoldV2Schema>;
+export type SlotUsageInput = z.infer<typeof slotUsageInputSchema>;
+export type CreateDayUseSlotInput = z.infer<typeof createDayUseSlotSchema>;
+export type UpdateDayUseSlotInput = z.infer<typeof updateDayUseSlotSchema>;

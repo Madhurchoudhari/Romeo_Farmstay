@@ -23,7 +23,7 @@ describe('Romeo Farmstay - Phase 6 Mobile API & Push Token Lifecycle', () => {
 
   beforeAll(async () => {
     await prisma.$connect();
-    const fhRole = await prisma.role.findUniqueOrThrow({ where: { name: RoleName.FARMHOUSE_ADMIN } });
+    const fhRole = await prisma.role.findFirstOrThrow({ where: { name: RoleName.FARMHOUSE_ADMIN, farmhouseId: null } });
     const pwHash = await hashPassword('MobPass@123');
 
     const fhA = await prisma.farmhouse.create({

@@ -16,13 +16,25 @@ import type {
   PaymentState,
   QuoteBreakdown,
   CreateCouponInput,
+  CreateDayUseSlotInput,
+  CreateManualBookingInput,
+  DeleteAdminUserInput,
+  UpdateAdminUserInput,
   UpdateCouponInput,
-  RoleName,
+  UpdateDayUseSlotInput,
   UpdateAdminStatusInput,
   UpdateFarmhouseBookingSettingsInput,
+  UpdateFarmhousePolicyInput,
   UpdateFarmhouseInput,
   UpdateOwnFarmhouseInput,
   UpdatePriceRuleInput,
+  CreateStaffMemberInput,
+  CreateStaffRoleInput,
+  SettleBookingInput,
+  UpdateStaffMemberInput,
+  UpdateStaffRoleInput,
+  CreatePaymentLinkInput,
+  ListPaymentLinksQuery,
 } from '@romeo/shared';
 
 export interface AuthUser {
@@ -30,7 +42,8 @@ export interface AuthUser {
   email: string | null;
   phone: string | null;
   fullName: string;
-  roles: RoleName[];
+  roles: string[];
+  permissions: string[];
 }
 
 export interface AuthSessionResponse {
@@ -49,6 +62,8 @@ export interface FarmhouseRecord {
   city: string | null;
   state: string | null;
   pincode: string | null;
+  latitude: number | null;
+  longitude: number | null;
   contactPhone: string | null;
   contactEmail: string | null;
   timezone: string;
@@ -57,6 +72,15 @@ export interface FarmhouseRecord {
   baseGuests: number | null;
   bedrooms: number;
   bathrooms: number;
+  beds: number;
+  propertyType: string | null;
+  highlights: string[] | null;
+  foodInfo: unknown;
+  hostInfo: unknown;
+  locationInfo: unknown;
+  bestFor: string[] | null;
+  seasonalTag: string | null;
+  faqs: unknown;
   checkInTime: string;
   checkOutTime: string;
   minNights: number;
@@ -67,6 +91,10 @@ export interface FarmhouseRecord {
   extraGuestChargePaise: number;
   isActive: boolean;
   isPublished: boolean;
+  /** Effective settlement commission % (per-farmhouse override or global default). */
+  commissionPercent?: number;
+  /** Per-farmhouse override; null/undefined = use global default. */
+  commissionPercentOverride?: number | null;
 }
 
 export interface BookingListItem {
@@ -89,6 +117,39 @@ export interface BookingListItem {
   createdAt: string;
   farmhouse: { id: string; name: string; slug: string };
   customer: { id: string; fullName: string; phone: string | null; email: string | null };
+  isManual?: boolean;
+}
+
+export interface PaymentLinkRecord {
+  id: string;
+  token: string;
+  farmhouseId: string;
+  bookingId: string | null;
+  amountPaise: number;
+  currency: string;
+  note: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  status: 'ACTIVE' | 'PAID' | 'CANCELLED' | 'EXPIRED';
+  expiresAt: string;
+  paidAt: string | null;
+  createdAt: string;
+  farmhouse: { name: string; slug: string };
+  booking: { referenceCode: string } | null;
+  creator?: { fullName: string } | null;
+}
+
+export interface PaymentLinkPublicView {
+  token: string;
+  status: string;
+  amountPaise: number;
+  currency: string;
+  note: string | null;
+  guestName: string | null;
+  expiresAt: string;
+  paidAt: string | null;
+  farmhouse: { name: string; slug: string; city: string | null };
+  bookingReference: string | null;
 }
 
 export interface BookingDetail extends BookingListItem {
@@ -103,6 +164,11 @@ export interface BookingDetail extends BookingListItem {
     toState: BookingState;
     reason: string | null;
     createdAt: string;
+  }>;
+  slotUsages?: Array<{
+    id: string;
+    usageDate: string;
+    slot: { id: string; name: string; startTime: string; endTime: string };
   }>;
 }
 
@@ -145,6 +211,17 @@ export interface PriceRuleRecord {
   isActive: boolean;
 }
 
+export interface DayUseSlotRecord {
+  id: string;
+  farmhouseId: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  pricePaise: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
 export interface CouponRecord {
   id: string;
   code: string;
@@ -160,6 +237,83 @@ export interface CouponRecord {
   isActive: boolean;
   createdAt: string;
   farmhouse?: { id: string; name: string; slug: string } | null;
+}
+
+export interface StaffRoleRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface StaffMemberRecord {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+  createdAt: string;
+  roles: Array<{ id: string; name: string; isCustom: boolean }>;
+}
+
+export interface PendingSettlementItem {
+  bookingId: string;
+  referenceCode: string;
+  customerName: string | null;
+  farmhouseId: string;
+  farmhouseName: string;
+  checkIn: string;
+  checkOut: string;
+  guestCount: number;
+  bookingState: string;
+  grossPaise: number;
+  commissionPaise: number;
+  netPaise: number;
+  commissionPercent: number;
+  status: 'PENDING';
+}
+
+export interface SettledItem {
+  settlementId: string;
+  bookingId: string;
+  referenceCode: string;
+  customerName: string | null;
+  farmhouseId: string;
+  farmhouseName: string;
+  checkIn: string;
+  checkOut: string;
+  guestCount: number;
+  bookingState: string;
+  grossPaise: number;
+  commissionPaise: number;
+  netPaise: number;
+  commissionPercent: number | null;
+  method: string | null;
+  reference: string | null;
+  notes: string | null;
+  settledAt: string;
+  status: 'SETTLED';
+}
+
+export interface SettlementListData {
+  commissionPercent: number;
+  pending: PendingSettlementItem[];
+  settled: SettledItem[];
+  summary: {
+    pendingCount: number;
+    settledCount: number;
+    pendingGrossPaise: number;
+    pendingCommissionPaise: number;
+    pendingNetPaise: number;
+    settledGrossPaise: number;
+    settledCommissionPaise: number;
+    settledNetPaise: number;
+    totalGrossPaise: number;
+    totalCommissionPaise: number;
+    totalNetPaise: number;
+  };
 }
 
 export interface CouponUsage {
@@ -194,6 +348,11 @@ export interface PlatformCustomer {
   customerProfile: { city: string | null; isBlocked: boolean } | null;
   bookingCount?: number;
   _count?: { bookings: number };
+  stats?: {
+    stays: number;
+    paidPaise: number;
+    farmhouseNames: string[];
+  };
 }
 
 export interface TransactionRecord {
@@ -235,6 +394,7 @@ export interface GlobalSetting {
 export interface AdminCustomer {
   id: string;
   fullName: string;
+  displayName?: string;
   email: string | null;
   phone: string | null;
   isActive: boolean;
@@ -249,8 +409,58 @@ export interface AdminUserRecord {
   email: string | null;
   phone: string | null;
   isActive: boolean;
+  lastLoginAt: string | null;
   createdAt: string;
   farmhouses: Array<{ id: string; name: string; slug: string }>;
+  assignments?: Array<{
+    id: string;
+    farmhouseId: string;
+    isActive: boolean;
+    createdAt: string;
+    farmhouse: { id: string; name: string; slug: string };
+  }>;
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  referenceCode: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: string;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  farmhouse: { id: string; name: string } | null;
+  reporter: { id: string; fullName: string; email: string | null; phone: string | null } | null;
+  reporterName: string | null;
+  reporterPhone: string | null;
+  reporterEmail: string | null;
+}
+
+export interface ErrorLogRecord {
+  id: string;
+  correlationId: string | null;
+  method: string | null;
+  path: string | null;
+  statusCode: number | null;
+  message: string;
+  createdAt: string;
+}
+
+export interface CustomerBookingRecord {
+  id: string;
+  referenceCode: string;
+  checkIn: string;
+  checkOut: string;
+  guestCount: number;
+  bookingState: string;
+  paymentState: string;
+  totalPaise: number;
+  paidPaise: number;
+  createdAt: string;
+  farmhouse: { id: string; name: string; slug: string; city: string | null };
 }
 
 export interface AdminReportsSummary {
@@ -272,6 +482,78 @@ export interface FarmhouseBookingSettings {
   extraGuestLimit: number;
   extraGuestChargePaise: number;
   advancePolicy: { type: 'PERCENTAGE' | 'FIXED'; value: number };
+}
+
+export interface ChatContact {
+  id: string;
+  fullName: string;
+  email: string | null;
+  farmhouses: string[];
+}
+
+export interface ChatConversation {
+  id: string;
+  partner: { id: string; fullName: string; farmhouses: string[] };
+  lastMessage: {
+    id: string;
+    preview: string;
+    attachmentType: string | null;
+    senderId: string;
+    createdAt: string;
+  } | null;
+  lastMessageAt: string | null;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  body: string | null;
+  attachmentUrl: string | null;
+  attachmentType: 'image' | 'video' | 'file' | null;
+  attachmentName: string | null;
+  createdAt: string;
+}
+
+export function getApiAccessToken(): string | null {
+  return tokenProvider.getAccessToken();
+}
+
+export function getApiBaseUrl(): string {
+  if (API_BASE.startsWith('http')) return API_BASE.replace(/\/api\/v1.*$/, '');
+  return window.location.origin;
+}
+
+export function attachmentFileUrl(url: string): string {
+  if (url.startsWith('http')) return url;
+  const base = API_BASE.startsWith('http') ? API_BASE.replace(/\/api\/v1.*$/, '') : window.location.origin;
+  return `${base}${url}`;
+}
+
+export async function uploadChatFile(file: File): Promise<{
+  url: string;
+  type: 'image' | 'video' | 'file';
+  name: string;
+}> {
+  const token = tokenProvider.getAccessToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API_BASE}/admin/chat/upload`, {
+    method: 'POST',
+    headers,
+    body: form,
+  });
+  const payload = (await res.json().catch(() => null)) as
+    | { data?: { url: string; type: 'image' | 'video' | 'file'; name: string }; error?: { message?: string } }
+    | null;
+  if (!res.ok || !payload?.data) {
+    throw new ApiClientError(res.status, payload?.error?.message ?? 'Upload failed');
+  }
+  return payload.data;
 }
 
 export class ApiClientError extends Error {
@@ -385,6 +667,107 @@ export const api = {
       data: Array<{ id: string; url: string; mediaType: string; caption: string | null }>;
     }>(`/admin/farmhouses/${id}/media`);
   },
+  listAmenities() {
+    return requestJson<{
+      data: Array<{ id: string; name: string; slug: string; category: string | null; icon: string | null }>;
+    }>('/admin/amenities');
+  },
+  getFarmhouseAmenityIds(id: string) {
+    return requestJson<{ data: { amenityIds: string[] } }>(`/admin/farmhouses/${id}/amenities`);
+  },
+  setFarmhouseAmenities(id: string, amenityIds: string[]) {
+    return requestJson<{ data: { amenityIds: string[] } }>(`/admin/farmhouses/${id}/amenities`, {
+      method: 'PUT',
+      body: JSON.stringify({ amenityIds }),
+    });
+  },
+  getFarmhousePolicy(id: string) {
+    return requestJson<{
+      data: {
+        id: string;
+        version: number;
+        houseRules: unknown;
+        cancellationRules: Record<string, unknown> | null;
+      } | null;
+    }>(`/admin/farmhouses/${id}/policy`);
+  },
+  updateFarmhousePolicy(id: string, input: UpdateFarmhousePolicyInput) {
+    return requestJson(`/admin/farmhouses/${id}/policy`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+  // Farmhouse staff & custom roles
+  listStaffRoles(farmhouseId: string) {
+    return requestJson<{ data: StaffRoleRecord[] }>(`/admin/farmhouses/${farmhouseId}/roles`);
+  },
+  createStaffRole(farmhouseId: string, input: CreateStaffRoleInput) {
+    return requestJson<{ data: StaffRoleRecord }>(`/admin/farmhouses/${farmhouseId}/roles`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  updateStaffRole(farmhouseId: string, roleId: string, input: UpdateStaffRoleInput) {
+    return requestJson<{ data: StaffRoleRecord }>(
+      `/admin/farmhouses/${farmhouseId}/roles/${roleId}`,
+      { method: 'PUT', body: JSON.stringify(input) }
+    );
+  },
+  deleteStaffRole(farmhouseId: string, roleId: string) {
+    return requestJson<{ data: { deleted: boolean } }>(
+      `/admin/farmhouses/${farmhouseId}/roles/${roleId}`,
+      { method: 'DELETE' }
+    );
+  },
+  listStaff(farmhouseId: string) {
+    return requestJson<{ data: StaffMemberRecord[] }>(`/admin/farmhouses/${farmhouseId}/staff`);
+  },
+  createStaffMember(farmhouseId: string, input: CreateStaffMemberInput) {
+    return requestJson<{ data: StaffMemberRecord }>(`/admin/farmhouses/${farmhouseId}/staff`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  updateStaffMember(farmhouseId: string, userId: string, input: UpdateStaffMemberInput) {
+    return requestJson<{ data: StaffMemberRecord }>(
+      `/admin/farmhouses/${farmhouseId}/staff/${userId}`,
+      { method: 'PUT', body: JSON.stringify(input) }
+    );
+  },
+  removeStaffMember(farmhouseId: string, userId: string) {
+    return requestJson<{ data: { removed: boolean } }>(
+      `/admin/farmhouses/${farmhouseId}/staff/${userId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  // Settlements
+  listAdminSettlements(params: Record<string, string | number | undefined>) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    return requestJson<{ data: SettlementListData }>(`/admin/settlements?${qs.toString()}`);
+  },
+  listSuperadminSettlements(params: Record<string, string | number | undefined>) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    return requestJson<{ data: SettlementListData }>(`/superadmin/settlements?${qs.toString()}`);
+  },
+  settleBooking(bookingId: string, input: SettleBookingInput) {
+    return requestJson<{ data: unknown }>(`/superadmin/settlements/${bookingId}/settle`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  unsettleBooking(bookingId: string) {
+    return requestJson<{ data: { removed: boolean } }>(`/superadmin/settlements/${bookingId}/settle`, {
+      method: 'DELETE',
+    });
+  },
+
   listAdminBookings(params: Record<string, string | number | undefined>) {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
@@ -394,6 +777,68 @@ export const api = {
   },
   getAdminBooking(id: string) {
     return requestJson<{ data: BookingDetail }>(`/admin/bookings/${id}`);
+  },
+  createManualBooking(input: CreateManualBookingInput) {
+    return requestJson<{ data: BookingDetail }>(`/admin/bookings/manual`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  createSuperAdminManualBooking(input: CreateManualBookingInput) {
+    return requestJson<{ data: BookingDetail }>(`/superadmin/bookings/manual`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getPublicQuote(input: {
+    farmhouseId: string;
+    checkIn?: string;
+    checkOut?: string;
+    guests?: number;
+    bookingKind?: 'OVERNIGHT' | 'DAY_USE';
+    slotUsages?: { slotId: string; date: string }[];
+  }) {
+    return requestJson<{
+      data: {
+        availability_status: string;
+        unavailable_reason: string | null;
+        quote: QuoteBreakdown;
+      };
+    }>(`/public/farmhouses/${input.farmhouseId}/quote`, {
+      method: 'POST',
+      body: JSON.stringify({
+        checkIn: input.checkIn,
+        checkOut: input.checkOut,
+        guests: input.guests,
+        addOnIds: [],
+        bookingKind: input.bookingKind ?? 'OVERNIGHT',
+        slotUsages: input.slotUsages ?? [],
+      }),
+    });
+  },
+
+  listPaymentLinks(scope: 'admin' | 'superadmin', params: Partial<ListPaymentLinksQuery> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<PaginatedResult<PaymentLinkRecord>>(
+      `/${scope}/payment-links${suffix}`
+    );
+  },
+  createPaymentLink(scope: 'admin' | 'superadmin', input: CreatePaymentLinkInput) {
+    return requestJson<{ data: PaymentLinkRecord }>(`/${scope}/payment-links`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  cancelPaymentLink(scope: 'admin' | 'superadmin', id: string) {
+    return requestJson<{ data: PaymentLinkRecord }>(
+      `/${scope}/payment-links/${id}/cancel`,
+      { method: 'POST' }
+    );
   },
   approveBooking(id: string, input: AdminApproveBookingInput) {
     return requestJson<{ data: { booking: BookingDetail } }>(`/admin/bookings/${id}/approve`, {
@@ -481,6 +926,29 @@ export const api = {
   deletePriceRule(farmhouseId: string, ruleId: string) {
     return requestJson<{ data: { deleted: boolean } }>(
       `/admin/farmhouses/${farmhouseId}/price-rules/${ruleId}`,
+      { method: 'DELETE' }
+    );
+  },
+  listDayUseSlots(farmhouseId: string) {
+    return requestJson<{ data: DayUseSlotRecord[] }>(
+      `/admin/farmhouses/${farmhouseId}/day-use-slots`
+    );
+  },
+  createDayUseSlot(farmhouseId: string, input: CreateDayUseSlotInput) {
+    return requestJson<{ data: DayUseSlotRecord }>(
+      `/admin/farmhouses/${farmhouseId}/day-use-slots`,
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  updateDayUseSlot(farmhouseId: string, slotId: string, input: UpdateDayUseSlotInput) {
+    return requestJson<{ data: DayUseSlotRecord }>(
+      `/admin/farmhouses/${farmhouseId}/day-use-slots/${slotId}`,
+      { method: 'PATCH', body: JSON.stringify(input) }
+    );
+  },
+  deleteDayUseSlot(farmhouseId: string, slotId: string) {
+    return requestJson<{ data: { deleted: boolean } }>(
+      `/admin/farmhouses/${farmhouseId}/day-use-slots/${slotId}`,
       { method: 'DELETE' }
     );
   },
@@ -576,6 +1044,11 @@ export const api = {
     const suffix = qs.toString();
     return requestJson<PaginatedResult<AdminCustomer>>(
       `/admin/customers${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  listAdminCustomerBookings(customerId: string) {
+    return requestJson<{ data: CustomerBookingRecord[] }>(
+      `/admin/customers/${customerId}/bookings`
     );
   },
   listAdminPayments(params: Record<string, string | number | undefined> = {}) {
@@ -679,6 +1152,14 @@ export const api = {
       method: 'POST',
     });
   },
+  setFarmhouseCommission(farmhouseId: string, percent: number | null) {
+    return requestJson<{
+      data: { farmhouseId: string; name: string; override: number | null; effective: number };
+    }>(`/superadmin/settlements/farmhouses/${farmhouseId}/commission`, {
+      method: 'PUT',
+      body: JSON.stringify({ percent }),
+    });
+  },
   listSuperAdminAdmins(params: Record<string, string | number | undefined> = {}) {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
@@ -691,7 +1172,13 @@ export const api = {
   },
   createAdminUser(input: CreateAdminUserInput) {
     return requestJson<{
-      data: { id: string; email: string; fullName: string; isActive: boolean };
+      data: {
+        id: string;
+        email: string;
+        fullName: string;
+        isActive: boolean;
+        temporaryPassword: string | null;
+      };
     }>('/superadmin/admins', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -715,6 +1202,18 @@ export const api = {
       }
     );
   },
+  updateAdminUser(adminId: string, input: UpdateAdminUserInput) {
+    return requestJson<{ data: AdminUserRecord }>(`/superadmin/admins/${adminId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  deleteAdminUser(adminId: string, input: DeleteAdminUserInput = {}) {
+    return requestJson<{ data: { id: string } }>(`/superadmin/admins/${adminId}`, {
+      method: 'DELETE',
+      body: JSON.stringify(input),
+    });
+  },
   initiateSuperAdminRefund(bookingId: string, input: InitiateRefundInput) {
     return requestJson<{ data: { id: string; status: string } }>(
       `/superadmin/bookings/${bookingId}/refund`,
@@ -722,6 +1221,76 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(input),
       }
+    );
+  },
+  listSuperAdminCustomerBookings(customerId: string) {
+    return requestJson<{ data: CustomerBookingRecord[] }>(
+      `/superadmin/customers/${customerId}/bookings`
+    );
+  },
+  listSupportTickets(params: Record<string, string | number | undefined> = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString();
+    return requestJson<PaginatedResult<SupportTicketRecord>>(
+      `/superadmin/support/tickets${suffix ? `?${suffix}` : ''}`
+    );
+  },
+  updateSupportTicket(id: string, input: { status?: string; resolutionNote?: string }) {
+    return requestJson<{ data: SupportTicketRecord }>(`/superadmin/support/tickets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  listErrorLogs() {
+    return requestJson<{ data: ErrorLogRecord[] }>('/superadmin/error-logs');
+  },
+  submitSupportTicket(input: {
+    category: string;
+    subject: string;
+    message: string;
+    farmhouseId?: string;
+    reporterName?: string;
+    reporterPhone?: string;
+    reporterEmail?: string;
+  }) {
+    return requestJson<{ data: { id: string; referenceCode: string; status: string } }>(
+      '/public/support/tickets',
+      { method: 'POST', body: JSON.stringify(input) }
+    );
+  },
+  listChatContacts() {
+    return requestJson<{ data: ChatContact[] }>('/admin/chat/contacts');
+  },
+  listChatConversations() {
+    return requestJson<{ data: ChatConversation[] }>('/admin/chat/conversations');
+  },
+  openChatConversation(userId: string) {
+    return requestJson<{ data: { id: string; partner: ChatConversation['partner'] } }>(
+      '/admin/chat/conversations',
+      { method: 'POST', body: JSON.stringify({ userId }) }
+    );
+  },
+  listChatMessages(conversationId: string, after?: string) {
+    const qs = after ? `?after=${encodeURIComponent(after)}` : '';
+    return requestJson<{ data: ChatMessage[] }>(
+      `/admin/chat/conversations/${conversationId}/messages${qs}`
+    );
+  },
+  sendChatMessage(
+    conversationId: string,
+    input: {
+      body?: string;
+      attachmentUrl?: string;
+      attachmentType?: 'image' | 'video' | 'file';
+      attachmentName?: string;
+    }
+  ) {
+    return requestJson<{ data: ChatMessage }>(
+      `/admin/chat/conversations/${conversationId}/messages`,
+      { method: 'POST', body: JSON.stringify(input) }
     );
   },
 };

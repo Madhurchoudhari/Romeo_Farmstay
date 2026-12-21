@@ -19,7 +19,8 @@ interface AuthContextValue {
   assignedFarmhouses: FarmhouseRecord[];
   activeFarmhouse: FarmhouseRecord | null;
   setActiveFarmhouseId: (id: string) => void;
-  hasRole: (role: RoleName) => boolean;
+  hasRole: (role: string) => boolean;
+  hasPermission: (permission: string) => boolean;
   login: (input: AdminLoginInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
@@ -107,7 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshSession]);
 
   useEffect(() => {
-    if (!user || !user.roles.includes(RoleName.FARMHOUSE_ADMIN)) {
+    const isFarmhouseStaff = Boolean(
+      user?.roles.some((r) => r !== RoleName.SUPER_ADMIN && r !== RoleName.CUSTOMER)
+    );
+    if (!user || !isFarmhouseStaff) {
       setAssignedFarmhouses([]);
       return;
     }
@@ -142,7 +146,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession]);
 
   const hasRole = useCallback(
-    (role: RoleName) => Boolean(user?.roles.includes(role)),
+    (role: string) => Boolean(user?.roles.includes(role)),
+    [user]
+  );
+
+  const hasPermission = useCallback(
+    (permission: string) => Boolean(user?.permissions?.includes(permission)),
     [user]
   );
 
@@ -159,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activeFarmhouse,
         setActiveFarmhouseId,
         hasRole,
+        hasPermission,
         login,
         logout,
       }}

@@ -1,12 +1,13 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Lock, Timer } from 'lucide-react';
 import { useToast } from '@/components/Providers';
 import { WebApiError, webApi } from '@/lib/apiClient';
+import { openCashfreeCheckout } from '@/lib/cashfree';
 import { diffNights, formatDateRange, formatInrFromPaise } from '@/lib/format';
 import {
   clearCheckoutHoldFromDraft,
@@ -35,34 +36,63 @@ function CheckoutContent() {
   const checkOut = sp.get('check_out') ?? '';
   const guests = Number(sp.get('guests') ?? '2');
   const nights = checkIn && checkOut ? diffNights(checkIn, checkOut) : 0;
+  const stayKind = sp.get('stay') === 'DAY_USE' ? 'DAY_USE' : 'OVERNIGHT';
+  const slotUsages = (() => {
+    const raw = sp.get('slots') ?? '';
+    return raw
+      .split(',')
+      .map((pair) => pair.trim())
+      .filter(Boolean)
+      .map((pair) => {
+        const [slotId, date] = pair.split(':');
+        return slotId && date ? { slotId, date } : null;
+      })
+      .filter((u): u is { slotId: string; date: string } => u !== null);
+  })();
 
-  const initialDraft = useMemo(() => loadCheckoutDraft(), []);
-  const [name, setName] = useState(initialDraft?.name ?? '');
-  const [phone, setPhone] = useState(initialDraft?.phone ?? '');
-  const [email, setEmail] = useState(initialDraft?.email ?? '');
-  const [couponInput, setCouponInput] = useState(initialDraft?.couponCode ?? '');
-  const [appliedCoupon, setAppliedCoupon] = useState(initialDraft?.couponCode ?? '');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState('');
+  const [draftHydrated, setDraftHydrated] = useState(false);
 
   // OTP state
-  const [customerToken, setCustomerToken] = useState<string | null>(() => loadCustomerToken());
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpError, setOtpError] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [otpBusy, setOtpBusy] = useState(false);
+  const otpInFlight = useRef(false);
 
   // Hold & Checkout state
-  const [holdId, setHoldId] = useState<string | undefined>(initialDraft?.holdId);
-  const [holdExpiresAt, setHoldExpiresAt] = useState<string | undefined>(
-    initialDraft?.holdExpiresAt
-  );
+  const [holdId, setHoldId] = useState<string | undefined>(undefined);
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | undefined>(undefined);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [idempotencyKey] = useState(() => `chk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
 
+  // Hydrate draft + token from sessionStorage after mount (avoids SSR mismatch)
+  useEffect(() => {
+    const draft = loadCheckoutDraft();
+    if (draft) {
+      setName(draft.name);
+      setPhone(draft.phone);
+      setEmail(draft.email);
+      setCouponInput(draft.couponCode);
+      setAppliedCoupon(draft.couponCode);
+      setHoldId(draft.holdId);
+      setHoldExpiresAt(draft.holdExpiresAt);
+    }
+    setCustomerToken(loadCustomerToken());
+    setDraftHydrated(true);
+  }, []);
+
   // Persist non-sensitive draft across refresh
   useEffect(() => {
+    if (!draftHydrated) return;
     saveCheckoutDraft({
       name,
       phone,
@@ -71,7 +101,7 @@ function CheckoutContent() {
       holdId,
       holdExpiresAt,
     });
-  }, [name, phone, email, appliedCoupon, holdId, holdExpiresAt]);
+  }, [draftHydrated, name, phone, email, appliedCoupon, holdId, holdExpiresAt]);
 
   // Resend cooldown timer
   useEffect(() => {
@@ -96,26 +126,39 @@ function CheckoutContent() {
   }, [holdExpiresAt]);
 
   const quoteQuery = useQuery({
-    queryKey: ['checkout-quote', farmhouseId, checkIn, checkOut, guests, appliedCoupon],
+    queryKey: [
+      'checkout-quote',
+      farmhouseId,
+      checkIn,
+      checkOut,
+      guests,
+      appliedCoupon,
+      stayKind,
+      slotUsages.map((u) => `${u.slotId}:${u.date}`).sort().join(','),
+    ],
     queryFn: () =>
       webApi
-        .getQuote({
+        .postQuote({
           farmhouseId,
-          check_in: checkIn,
-          check_out: checkOut,
+          checkIn,
+          checkOut,
           guests,
-          coupon: appliedCoupon || undefined,
+          couponCode: appliedCoupon || undefined,
+          bookingKind: stayKind,
+          slotUsages,
         })
         .then((r) => r.data),
     enabled: Boolean(farmhouseId && checkIn && checkOut),
   });
 
   const handleRequestOtp = async () => {
+    if (otpInFlight.current) return;
     setOtpError('');
     if (!/^\+?[1-9]\d{7,14}$/.test(phone.trim())) {
       setOtpError('Enter a valid mobile number with country code (e.g. +919811111111).');
       return;
     }
+    otpInFlight.current = true;
     setOtpBusy(true);
     try {
       const res = await webApi.requestOtp({ phone: phone.trim() });
@@ -125,16 +168,19 @@ function CheckoutContent() {
     } catch (err) {
       setOtpError(err instanceof WebApiError ? err.message : 'Unable to send OTP.');
     } finally {
+      otpInFlight.current = false;
       setOtpBusy(false);
     }
   };
 
   const handleVerifyOtp = async () => {
+    if (otpInFlight.current) return;
     setOtpError('');
     if (!/^\d{6}$/.test(otpCode.trim())) {
       setOtpError('Enter the 6-digit OTP.');
       return;
     }
+    otpInFlight.current = true;
     setOtpBusy(true);
     try {
       const res = await webApi.verifyOtp({ phone: phone.trim(), otp: otpCode.trim() });
@@ -145,6 +191,7 @@ function CheckoutContent() {
       // Preserve form inputs on OTP failure
       setOtpError(err instanceof WebApiError ? err.message : 'Invalid or expired OTP.');
     } finally {
+      otpInFlight.current = false;
       setOtpBusy(false);
     }
   };
@@ -182,6 +229,8 @@ function CheckoutContent() {
             couponCode: appliedCoupon || undefined,
             addOnIds: [],
             idempotencyKey: `hold_${idempotencyKey}`,
+            bookingKind: stayKind,
+            slotUsages,
           },
           customerToken
         );
@@ -206,6 +255,33 @@ function CheckoutContent() {
       clearCheckoutHoldFromDraft();
       const statusUrl = `/bookings/${chkRes.data.referenceCode}/status`;
 
+      // Cashfree checkout (payment session from API)
+      if (chkRes.data.razorpayOrder?.paymentSessionId && typeof window !== 'undefined') {
+        try {
+          await openCashfreeCheckout(
+            chkRes.data.razorpayOrder.paymentSessionId,
+            chkRes.data.razorpayOrder.mode ?? 'sandbox'
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.includes('dismiss') || msg.includes('cancel') || msg.includes('closed')) {
+            // user closed the modal — status page shows authoritative state
+            router.push(statusUrl);
+            return;
+          }
+          const friendly =
+            msg && !msg.includes('Could not load')
+              ? `Payment failed: ${msg}`
+              : 'Payment window could not be opened. Please try again — your booking is saved.';
+          setCheckoutError(friendly);
+          showError(friendly);
+          void quoteQuery.refetch();
+          return;
+        }
+        router.push(statusUrl);
+        return;
+      }
+
       // Open Razorpay inline if key & order exist; otherwise go straight to server status page
       const rzpKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
       if (chkRes.data.razorpayOrder && rzpKey && typeof window !== 'undefined' && window.Razorpay) {
@@ -214,7 +290,7 @@ function CheckoutContent() {
           amount: chkRes.data.razorpayOrder.amount,
           currency: chkRes.data.razorpayOrder.currency,
           order_id: chkRes.data.razorpayOrder.id,
-          name: 'Romeo Farmstay',
+          name: 'Roamio Farmstay',
           description: `Booking ${chkRes.data.referenceCode}`,
           handler: () => {
             // Never trust client callback alone; navigate to status page to poll server
@@ -263,13 +339,15 @@ function CheckoutContent() {
         <div>
           <h1 className="font-serif text-xl font-bold text-ink">{farmhouseName}</h1>
           <p className="text-xs text-ink-muted">
-            {formatDateRange(checkIn, checkOut)} · {nights} night{nights > 1 ? 's' : ''} · {guests}{' '}
-            guest{guests > 1 ? 's' : ''}
+            {stayKind === 'DAY_USE'
+              ? `Day use · ${slotUsages.length} slot${slotUsages.length > 1 ? 's' : ''} · ${guests} guest${guests > 1 ? 's' : ''}`
+              : `${formatDateRange(checkIn, checkOut)} · ${nights} night${nights > 1 ? 's' : ''} · ${guests} guest${guests > 1 ? 's' : ''}`}
+            {slotUsages.length > 0 && stayKind === 'OVERNIGHT' && ' + day-use slots'}
           </p>
         </div>
         {slug && (
           <Link
-            href={`/farmhouses/${slug}?check_in=${checkIn}&check_out=${checkOut}&guests=${guests}`}
+            href={`/farmhouses/${slug}?check_in=${checkIn}&check_out=${checkOut}&guests=${guests}${stayKind === 'DAY_USE' ? '&stay=DAY_USE' : ''}`}
             className="text-xs font-semibold text-primary underline"
           >
             Edit dates / guests
@@ -317,20 +395,6 @@ function CheckoutContent() {
               />
             </div>
 
-            <div>
-              <label htmlFor="chk-email" className="mb-1 block text-xs font-semibold text-ink-muted">
-                Email (optional, for receipt)
-              </label>
-              <input
-                id="chk-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="aarav@example.com"
-                className="w-full rounded-md border border-border px-3 py-2 text-sm"
-              />
-            </div>
-
             {/* Inline 6-digit OTP */}
             <div className="border-t border-border pt-4">
               <div className="flex items-center justify-between">
@@ -363,7 +427,11 @@ function CheckoutContent() {
                     type="button"
                     disabled={otpBusy || resendCooldown > 0}
                     onClick={() => void handleRequestOtp()}
-                    className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                    className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
+                      otpBusy || resendCooldown > 0
+                        ? 'bg-[#8FAE91] text-[#1B3829]'
+                        : 'bg-[#1B3829] text-white hover:bg-[#234735] active:bg-[#8FAE91] active:text-[#1B3829]'
+                    }`}
                   >
                     {resendCooldown > 0
                       ? `Resend (${resendCooldown}s)`
@@ -395,7 +463,11 @@ function CheckoutContent() {
                       type="button"
                       disabled={otpBusy}
                       onClick={() => void handleVerifyOtp()}
-                      className="rounded-md bg-terracotta px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                      className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
+                        otpBusy
+                          ? 'bg-[#8FAE91] text-[#1B3829]'
+                          : 'bg-[#1B3829] text-white hover:bg-[#234735] active:bg-[#8FAE91] active:text-[#1B3829]'
+                      }`}
                     >
                       {otpBusy ? 'Verifying...' : 'Verify OTP'}
                     </button>
@@ -408,6 +480,20 @@ function CheckoutContent() {
                   {otpError}
                 </p>
               )}
+            </div>
+
+            <div>
+              <label htmlFor="chk-email" className="mb-1 block text-xs font-semibold text-ink-muted">
+                Email (optional, for receipt)
+              </label>
+              <input
+                id="chk-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="aarav@example.com"
+                className="w-full rounded-md border border-border px-3 py-2 text-sm"
+              />
             </div>
           </div>
 
@@ -423,7 +509,11 @@ function CheckoutContent() {
           <button
             type="submit"
             disabled={isSubmitting || quoteQuery.data?.availability_status === 'UNAVAILABLE'}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className={`inline-flex w-full items-center justify-center gap-2 rounded-md px-5 py-3 text-sm font-semibold transition-colors ${
+              isSubmitting
+                ? 'bg-[#8FAE91] text-[#1B3829]'
+                : 'bg-[#1B3829] text-white hover:bg-[#234735] active:bg-[#8FAE91] active:text-[#1B3829] disabled:cursor-not-allowed disabled:opacity-60'
+            }`}
           >
             <Lock className="h-4 w-4" />
             {isSubmitting
@@ -465,10 +555,20 @@ function CheckoutContent() {
 
             {quote && (
               <div className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
-                <div className="flex justify-between text-ink-muted">
-                  <span>Accommodation ({quote.nights} nights)</span>
-                  <span>{formatInrFromPaise(quote.accommodationPaise)}</span>
-                </div>
+                {quote.nightlyRates.length > 0 && (
+                  <div className="flex justify-between text-ink-muted">
+                    <span>Accommodation ({quote.nights} nights)</span>
+                    <span>{formatInrFromPaise(quote.accommodationPaise)}</span>
+                  </div>
+                )}
+                {quote.slotUsages.map((su) => (
+                  <div key={`${su.slotId}:${su.date}`} className="flex justify-between text-ink-muted">
+                    <span>
+                      {su.name} · {su.startTime}–{su.endTime} · {su.date}
+                    </span>
+                    <span>{formatInrFromPaise(su.amountPaise)}</span>
+                  </div>
+                ))}
                 {quote.extraGuestPaise > 0 && (
                   <div className="flex justify-between text-ink-muted">
                     <span>Extra guests</span>

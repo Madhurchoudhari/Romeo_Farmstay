@@ -9,7 +9,7 @@ const NAV_LINKS = [
   { href: '/', label: 'Home' },
   { href: '/#farmhouses', label: 'Farmhouses' },
   { href: '/#gallery', label: 'Gallery' },
-  { href: '/#experiences', label: 'Experiences' },
+  { href: '/#guest-stories', label: 'Stories' },
   { href: '/contact', label: 'Contact' },
 ] as const;
 
@@ -24,10 +24,10 @@ export function Wordmark({ light = false }: { light?: boolean }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/assets/images/logo.png"
-        alt="Romeo Farmstay logo"
+        alt="Roamio Farmstay logo"
         className="h-9 w-9 object-contain"
       />
-      <span>Romeo Farmstay</span>
+      <span>Roamio Farmstay</span>
     </Link>
   );
 }
@@ -201,32 +201,76 @@ export function Header() {
   );
 }
 
-export function Footer() {
+export function Footer({
+  tagline = 'Curated private farmhouses surrounded by greenery, verified availability, and transparent INR pricing.',
+  location = 'Chhatrapati Sambhajinagar, Maharashtra',
+}: {
+  tagline?: string;
+  location?: string;
+}) {
+  const year = new Date().getFullYear();
+  const linkClass =
+    'inline-flex min-h-[36px] items-center text-xs text-[#EDF2E9]/70 transition-colors hover:text-white';
+
   return (
-    <footer className="border-t border-border bg-surface py-12 text-sm text-ink-muted">
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 sm:grid-cols-3 sm:px-6">
-        <div>
-          <Wordmark />
-          <p className="mt-3 text-xs leading-relaxed text-ink-muted">
-            Curated private farmhouses surrounded by greenery, verified availability, and
-            transparent INR pricing.
+    <footer className="bg-primary text-[#EDF2E9]">
+      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 py-14 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+        <div className="lg:col-span-1">
+          <Wordmark light />
+          <p className="mt-4 max-w-xs text-xs leading-relaxed text-[#EDF2E9]/65">
+            {tagline}
           </p>
-        </div>
-        <div className="space-y-2 text-xs">
-          <p className="font-semibold uppercase tracking-wider text-ink">Company</p>
-          <div className="flex flex-col gap-1.5">
-            <Link href="/about" className="hover:text-primary">About Us</Link>
-            <Link href="/contact" className="hover:text-primary">Contact</Link>
-            <Link href="/faq" className="hover:text-primary">FAQs</Link>
+          <p className="mt-4 text-xs text-[#EDF2E9]/50">{location}</p>
+          <div className="mt-3 flex flex-col gap-1 text-xs text-[#EDF2E9]/60">
+            <a href="mailto:help@raomiofarmstay.com" className="transition-colors hover:text-white">
+              help@raomiofarmstay.com
+            </a>
+            <a href="tel:+919130363914" className="transition-colors hover:text-white">
+              +91 91303 63914
+            </a>
           </div>
         </div>
-        <div className="space-y-2 text-xs">
-          <p className="font-semibold uppercase tracking-wider text-ink">Policies</p>
-          <div className="flex flex-col gap-1.5">
-            <Link href="/terms" className="hover:text-primary">Terms of Service</Link>
-            <Link href="/privacy" className="hover:text-primary">Privacy Policy</Link>
-            <Link href="/cancellation-policy" className="hover:text-primary">Cancellation Policy</Link>
+
+        <nav aria-label="Explore">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sage">
+            Explore
+          </p>
+          <div className="mt-3 flex flex-col">
+            <Link href="/#farmhouses" className={linkClass}>Farmhouses</Link>
+            <Link href="/#gallery" className={linkClass}>Gallery</Link>
+            <Link href="/#guest-stories" className={linkClass}>Guest Stories</Link>
+            <Link href="/search" className={linkClass}>Search Stays</Link>
           </div>
+        </nav>
+
+        <nav aria-label="Company">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sage">
+            Company
+          </p>
+          <div className="mt-3 flex flex-col">
+            <Link href="/about" className={linkClass}>About Us</Link>
+            <Link href="/contact" className={linkClass}>Contact</Link>
+            <Link href="/faq" className={linkClass}>FAQs</Link>
+            <Link href="/account" className={linkClass}>My Bookings</Link>
+          </div>
+        </nav>
+
+        <nav aria-label="Policies">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sage">
+            Policies
+          </p>
+          <div className="mt-3 flex flex-col">
+            <Link href="/terms" className={linkClass}>Terms of Service</Link>
+            <Link href="/privacy" className={linkClass}>Privacy Policy</Link>
+            <Link href="/cancellation-policy" className={linkClass}>Cancellation Policy</Link>
+          </div>
+        </nav>
+      </div>
+
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-5 text-[11px] text-[#EDF2E9]/50 sm:flex-row sm:px-6">
+          <p>© {year} Roamio Farmstay. All rights reserved.</p>
+          <p>Handpicked farm stays · Verified stays · Honest pricing</p>
         </div>
       </div>
     </footer>

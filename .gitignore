@@ -10,3 +10,8 @@ prisma/generated/
 
 # Next.js build output
 .next/
+apps/api/uploads/
+
+# Expo prebuild output (regenerated via expo prebuild)
+apps/mobile/android/
+apps/mobile/ios/

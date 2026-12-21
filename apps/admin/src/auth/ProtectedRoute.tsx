@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import type { RoleName } from '@romeo/shared';
+import { RoleName } from '@romeo/shared';
 import { useAuth } from './AuthContext.js';
 
 export function ProtectedRoute({
   allowedRoles,
+  allowFarmhouseStaff = false,
   children,
 }: {
-  allowedRoles?: RoleName[];
+  allowedRoles?: string[];
+  allowFarmhouseStaff?: boolean;
   children: ReactNode;
 }) {
   const { isAuthenticated, isInitializing, user } = useAuth();
@@ -25,7 +27,15 @@ export function ProtectedRoute({
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
-  if (allowedRoles && !allowedRoles.some((r) => user.roles.includes(r))) {
+  const isFarmhouseStaff = user.roles.some(
+    (r) => r !== RoleName.SUPER_ADMIN && r !== RoleName.CUSTOMER
+  );
+  const roleAllowed =
+    !allowedRoles ||
+    allowedRoles.some((r) => user.roles.includes(r)) ||
+    (allowFarmhouseStaff && isFarmhouseStaff);
+
+  if (!roleAllowed) {
     return <Navigate to="/403" replace />;
   }
 
